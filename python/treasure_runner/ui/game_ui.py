@@ -122,3 +122,4 @@ class GameUI:
 
         except Exception as err:
             self.message = f"Error: {str(err)}"
+            
