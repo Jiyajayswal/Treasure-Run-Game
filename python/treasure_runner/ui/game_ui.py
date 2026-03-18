@@ -97,19 +97,19 @@ class GameUI:
                 self.running = False
 
             elif key in (curses.KEY_UP, ord('w')):
-                self.engine.move_player("UP")
+                self.engine.move_player(Direction.NORTH)
                 self.message = "Moved up"
 
             elif key in (curses.KEY_DOWN, ord('s')):
-                self.engine.move_player("DOWN")
+                self.engine.move_player(Direction.SOUTH)
                 self.message = "Moved down"
 
             elif key in (curses.KEY_LEFT, ord('a')):
-                self.engine.move_player("LEFT")
+                self.engine.move_player(Direction.WEST)
                 self.message = "Moved left"
 
             elif key in (curses.KEY_RIGHT, ord('d')):
-                self.engine.move_player("RIGHT")
+                self.engine.move_player(Direction.EAST)
                 self.message = "Moved right"
 
             elif key == ord('r'):
@@ -120,8 +120,8 @@ class GameUI:
                 self.engine.use_portal()
                 self.message = "Used portal"
 
-        except Exception as e:
-            self.message = f"Error: {str(e)}"
+        except Exception as err:
+            self.message = f"Error: {str(err)}"
 
    
        
