@@ -1,4 +1,3 @@
-
 import ctypes
 import os
 from enum import IntEnum
