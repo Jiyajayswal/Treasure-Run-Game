@@ -24,12 +24,10 @@ class Player:
         return bool(lib.player_has_collected_treasure(self._ptr, treasure_id))
 
     def get_collected_treasures(self) -> list[dict]:
-        arr = ctypes.POINTER(Treasure)() # to get treasure pointers
-        count = ctypes.c_int() # to get treasure count
-        lib.player_get_collected_treasures(self._ptr, ctypes.byref(arr), ctypes.byref(count)) # calls the func
+        arr = ctypes.POINTER(Treasure)()
+        count = ctypes.c_int()
+        lib.player_get_collected_treasures(self._ptr, ctypes.byref(arr), ctypes.byref(count))
         result = []
-        # iterate thru borrowed pointers
-        # and converts each teasure into python data
         for i in range(count.value):
             treasure = arr[i]
             result.append({

@@ -218,11 +218,6 @@ Status room_set_treasures(Room *r, Treasure *treasures, int treasure_count) {
     return OK;
 }
 
-
-// Checks bounds.
-// Expands the treasures array using realloc.
-// Copies treasure data into the room.
-// Allocates memory for the treasure name.
 Status room_place_treasure(Room *r, const Treasure *treasure) {
     if (r == NULL || treasure == NULL) {
         return INVALID_ARGUMENT;
@@ -379,7 +374,6 @@ static bool is_perimeter(int col, int row, int width, int height) {
 // Helper function to render base layer (walls and floors)
 // Helper function to render base layer (walls and floors)
 static void render_base_layer(const Room *r, const Charset *charset, char *buffer) {
-  
     for(int row = 0; row < r->height; row++){
         for(int col = 0; col < r->width; col++){
             int index = row * r->width + col;

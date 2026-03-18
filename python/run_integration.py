@@ -18,7 +18,7 @@ def parse_args():
 def player_state_str(engine):
     player = engine.player
     room = player.get_room()
-    x, y = player.get_position() 
+    x, y = player.get_position()
     collected = player.get_collected_count()
     return f"room={room}|x={x}|y={y}|collected={collected}"
 

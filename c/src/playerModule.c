@@ -13,22 +13,19 @@ Status player_try_collect(Player *p, Treasure *treasure)
         return NULL_POINTER;
     }
 
-    /* Check for duplicate in already collected treasures list */
-    // checking if treasure is already collected
+    /* Check for duplicate in player's list */
     for (int i = 0; i < p->collected_count; i++) {
         if (p->collected_treasures[i]->id == treasure->id) {
             return INVALID_ARGUMENT;
         }
     }
 
-    // making space for new treasure 
     Treasure **new_array =
         realloc(p->collected_treasures,
                 sizeof(Treasure *) * (p->collected_count + 1));
     if (new_array == NULL) {
         return NO_MEMORY;
     }
-
 
     p->collected_treasures = new_array;
     p->collected_treasures[p->collected_count] = treasure;

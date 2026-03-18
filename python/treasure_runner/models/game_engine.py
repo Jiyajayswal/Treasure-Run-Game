@@ -43,15 +43,15 @@ class GameEngine:
             raise status_to_exception(_bindings.Status(status))
 
     def render_current_room(self) -> str:
-        out = ctypes.c_char_p() #a variable to receive the pointer
+        out = ctypes.c_char_p()
         status = _bindings.lib.game_engine_render_current_room(
             self._eng, ctypes.byref(out)
-        ) #returns a string, #P..T..#
+        )
         if status != _bindings.Status.OK:
             raise status_to_exception(_bindings.Status(status))
-        result = out.value.decode("utf-8") # the c string converted to python string
+        result = out.value.decode("utf-8")
         _bindings.lib.game_engine_free_string(out)
-        return result #python string returned
+        return result
 
     def get_room_count(self) -> int:
         count = ctypes.c_int()

@@ -1,20 +1,41 @@
-To use this file:
-
-1. open it in a text editor that won't change the line endings
-2. put your username where indicated on lines 11 and 12.  
-      - Your username is the first part of your uoguelph email address (before the @)
-      - look at the A2 or A1 yml files for examples
-3. CHANGE NOTHING ELSE
-4. Save the file in the root directory of your A3 repository.
 
 
+# Root Makefile for Treasure Runner Project
 
-Other notes about getting your repo set up.
+DIST_DIR       := ./dist
+PUZZLEGEN_SO := $(DIST_DIR)/libpuzzlegen.so
 
-1. don't forget the .gitignore file. You'll need it.
-2. you must add and commit the two architecture specific shared libraries.  Add them both even if you only need one.   
-   - dist/libpuzzlegen-linux-arm64.so
-   - dist/libpuzzlegen-linux-amd64.so
-   - you may need to force add them (its a `-f` flag to `git add`)
+# Build student code 
+backend:
+	@$(MAKE) -C c all
 
-   
+# Prepare distribution: build .so files and copy to dist/
+# dist: setup-lib backend
+# 	@mkdir -p dist
+# 	@cp c/lib/ dist/
+dist: setup-lib backend
+	@mkdir -p dist
+	@cp c/lib/libbackend.so dist/libbackend.so
+
+
+# Clean all build artifacts
+clean:
+	@echo "Cleaning build artifacts..."
+	@$(MAKE) -C c clean
+
+
+
+#------------------
+# setup puzzlegen library in dist/
+#------------------
+.PHONY: setup-lib
+setup-lib:
+	@arch=$$(dpkg --print-architecture 2>/dev/null || uname -m); \
+	if [ "$$arch" = "amd64" ] || [ "$$arch" = "x86_64" ]; then \
+		cp $(DIST_DIR)/libpuzzlegen-linux-amd64.so $(PUZZLEGEN_SO); \
+		echo "Using libpuzzlegen-linux-amd64.so"; \
+	else \
+		cp $(DIST_DIR)/libpuzzlegen-linux-arm64.so $(PUZZLEGEN_SO); \
+		echo "Using libpuzzlegen-linux-arm64.so"; \
+	fi
+
