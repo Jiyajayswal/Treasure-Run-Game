@@ -2,6 +2,7 @@ import curses
 from treasure_runner.models.game_engine import GameEngine
 from treasure_runner.bindings.bindings import Direction
 
+
 class GameUI:
     def __init__(self, config_path, profile_path):
         self.config_path = config_path
@@ -55,10 +56,10 @@ class GameUI:
         stdscr.addstr(0, 0, self.message[:width - 1])
 
     def draw_room_info(self, stdscr):
-        # TODO: replace with actual room info from engine
+        # Fetch actual room info from engine
         try:
             room_info = self.engine.get_current_room_name()
-        except:
+        except Exception:
             room_info = "Room: Unknown"
 
         stdscr.addstr(1, 0, f"Room: {room_info}")
@@ -68,8 +69,8 @@ class GameUI:
             board_str = self.engine.render_current_room()
             rows = board_str.splitlines()
             for y, row in enumerate(rows):
-                for x, ch in enumerate(row):
-                    stdscr.addch(y + 3, x, ch)
+                for x, cell in enumerate(row):
+                    stdscr.addch(y + 3, x, cell)
         except Exception:
             stdscr.addstr(3, 0, "[Board not available yet]")
 
@@ -79,11 +80,10 @@ class GameUI:
 
     def draw_status_bar(self, stdscr, height, width):
         try:
-            # 🔴 TODO: replace with real engine calls
             gold = self.engine.get_gold()
             rooms = self.engine.get_rooms_visited()
             status = f"Gold: {gold} | Rooms: {rooms}"
-        except:
+        except Exception:
             status = "Gold: ? | Rooms: ?"
 
         stdscr.addstr(height - 2, 0, status[:width - 1])
@@ -122,6 +122,3 @@ class GameUI:
 
         except Exception as err:
             self.message = f"Error: {str(err)}"
-
-   
-       
