@@ -13,36 +13,20 @@ class GameUI:
         self.message = "Welcome to Treasure Runner!"
         self.running = True
 
-    # =========================
-    # ENTRY POINT
-    # =========================
     def run(self):
         curses.wrapper(self.main)
 
-    # =========================
-    # MAIN LOOP (MVC FLOW)
-    # =========================
     def main(self, stdscr):
         curses.curs_set(0)
         stdscr.keypad(True)
 
         while self.running:
             stdscr.clear()
-
-            # 1. DRAW
             self.draw(stdscr)
-
             stdscr.refresh()
-
-            # 2. INPUT
             key = stdscr.getch()
-
-            # 3. UPDATE (Controller via GameEngine)
             self.handle_input(key)
 
-    # =========================
-    # DRAWING
-    # =========================
     def draw(self, stdscr):
         height, width = stdscr.getmaxyx()
 
@@ -56,41 +40,39 @@ class GameUI:
         stdscr.addstr(0, 0, self.message[:width - 1])
 
     def draw_room_info(self, stdscr):
-        # Fetch actual room info from engine
         try:
-            room_info = self.engine.get_current_room_name()
+            room_id = self.engine.player.get_room()
+            room_info = f"Room #{room_id}"
         except Exception:
             room_info = "Room: Unknown"
 
-        stdscr.addstr(1, 0, f"Room: {room_info}")
+        stdscr.addstr(1, 0, room_info)
 
     def draw_game(self, stdscr):
         try:
             board_str = self.engine.render_current_room()
             rows = board_str.splitlines()
+
             for y, row in enumerate(rows):
-                for x, cell in enumerate(row):
-                    stdscr.addch(y + 3, x, cell)
+                for x, char in enumerate(row):
+                    stdscr.addch(y + 3, x, char)
+
         except Exception:
             stdscr.addstr(3, 0, "[Board not available yet]")
 
     def draw_controls(self, stdscr, height):
-        controls = "WASD / Arrows: Move | >: Portal | r: Reset | q: Quit"
+        controls = "WASD / Arrows: Move | r: Reset | q: Quit"
         stdscr.addstr(height - 3, 0, controls)
 
     def draw_status_bar(self, stdscr, height, width):
         try:
-            gold = self.engine.get_gold()
-            rooms = self.engine.get_rooms_visited()
-            status = f"Gold: {gold} | Rooms: {rooms}"
+            collected = self.engine.player.get_collected_count()
+            status = f"Treasures: {collected}"
         except Exception:
-            status = "Gold: ? | Rooms: ?"
+            status = "Treasures: ?"
 
         stdscr.addstr(height - 2, 0, status[:width - 1])
 
-    # =========================
-    # INPUT HANDLING
-    # =========================
     def handle_input(self, key):
         try:
             if key == ord('q'):
@@ -113,13 +95,8 @@ class GameUI:
                 self.message = "Moved right"
 
             elif key == ord('r'):
-                self.engine.reset_game()
+                self.engine.reset()
                 self.message = "Game reset"
-
-            elif key == ord('>'):
-                self.engine.use_portal()
-                self.message = "Used portal"
 
         except Exception as err:
             self.message = f"Error: {str(err)}"
-            
