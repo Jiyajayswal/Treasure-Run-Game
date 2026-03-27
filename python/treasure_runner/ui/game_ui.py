@@ -6,14 +6,6 @@ from treasure_runner.models.game_engine import GameEngine
 from treasure_runner.bindings.bindings import Direction
 
 
-@dataclass
-class _BFSState:
-    """Mutable BFS traversal state."""
-    room_ids: list
-    matrix: list
-    num_rooms: int
-    visited: set
-    queue: object
 
 
 @dataclass
@@ -131,34 +123,31 @@ class GameUI:
                 max_row = max(row for _, row in pos.values()) + 1
                 pos[rid] = (0, max_row)
 
-    def _bfs_enqueue_children(self, state, idx, actual_col, row):
+    def _bfs_enqueue_children(self, room_ids, matrix, num_rooms, idx, actual_col, row, visited, queue):
         """Enqueue unvisited children during BFS."""
         child_col = actual_col
-        for j in range(state.num_rooms):
-            if matrix_val := state.matrix[idx * state.num_rooms + j]:
-                if matrix_val == 1 and state.room_ids[j] not in state.visited:
-                    state.visited.add(state.room_ids[j])
-                    state.queue.append((state.room_ids[j], child_col, row + 1))
-                    child_col += 1
+        for j in range(num_rooms):
+            if matrix[idx * num_rooms + j] == 1 and room_ids[j] not in visited:
+                visited.add(room_ids[j])
+                queue.append((room_ids[j], child_col, row + 1))
+                child_col += 1
 
     def _bfs_positions(self, room_ids, matrix, num_rooms):
         """BFS to assign (col, row) grid positions to each room."""
-        state = _BFSState(
-            room_ids=room_ids, matrix=matrix,
-            num_rooms=num_rooms, visited={room_ids[0]},
-            queue=deque([(room_ids[0], 0, 0)])
-        )
         pos = {}
+        visited = set()
+        queue = deque([(room_ids[0], 0, 0)])
+        visited.add(room_ids[0])
         row_usage = {}
 
-        while state.queue:
-            rid, col, row = state.queue.popleft()
+        while queue:
+            rid, col, row = queue.popleft()
             row_usage.setdefault(row, 0)
             actual_col = max(col, row_usage[row])
             row_usage[row] = actual_col + 1
             pos[rid] = (actual_col, row)
-            idx = state.room_ids.index(rid)
-            self._bfs_enqueue_children(state, idx, actual_col, row)
+            idx = room_ids.index(rid)
+            self._bfs_enqueue_children(room_ids, matrix, num_rooms, idx, actual_col, row, visited, queue)
 
         return pos
 
