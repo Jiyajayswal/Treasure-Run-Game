@@ -112,13 +112,59 @@ class GameUI:
         try:
             board_str = self.engine.render_current_room()
             rows = board_str.splitlines()
+            
+            SCALE = 2  # Slightly bigger than 1x
+            
             for y, row in enumerate(rows):
                 for x, char in enumerate(row):
                     attr = self._get_char_attr(char)
-                    if attr is not None:
-                        stdscr.addch(y + 3, x, char, attr)
-                    else:
-                        stdscr.addch(y + 3, x, char)
+                    
+                    # 1.5x effect: Draw char + light repeat
+                    ny_base = 1 + y * SCALE
+                    nx_base = x * SCALE
+                    
+                    h, w = stdscr.getmaxyx()
+                    if ny_base < h - 5 and nx_base < w // 2:
+                        
+                        # Main char (bold)
+                        if attr:
+                            stdscr.addch(ny_base, nx_base, char, attr)
+                        else:
+                            stdscr.addch(ny_base, nx_base, char)
+                        
+                        # Subtle repeat (28% bigger)
+                        if SCALE > 1 and nx_base + 1 < w // 2:
+                            faint_attr = attr & ~curses.A_BOLD if attr else 0
+                            stdscr.addch(ny_base, nx_base + 1, char, faint_attr)
+                            
+        except Exception:
+            stdscr.addstr(3, 0, "[Board not available yet]")
+
+    def draw_game_centered(self, stdscr):
+        try:
+            board_str = self.engine.render_current_room()
+            rows = board_str.splitlines()
+            h, w = stdscr.getmaxyx()
+            
+            board_w = len(rows[0]) if rows else 0
+            board_h = len(rows)
+            
+            # Center board, use full width (up to 60 cols)
+            start_col = max(1, (w - board_w) // 3)  # Left-center
+            start_row = 3
+            
+            for y, row in enumerate(rows):
+                for x, char in enumerate(row):
+                    screen_y = start_row + y
+                    screen_x = start_col + x
+                    
+                    if screen_y < h - 5 and screen_x < w - 10:  # Safe bounds
+                        attr = self._get_char_attr(char)
+                        if attr:
+                            stdscr.addch(screen_y, screen_x, char, attr)
+                        else:
+                            stdscr.addch(screen_y, screen_x, char)
+                            
         except Exception:
             stdscr.addstr(3, 0, "[Board not available yet]")
 
@@ -292,7 +338,7 @@ class GameUI:
         drawn = set()
         for i in range(num_rooms):
             self._process_edge(stdscr, room_ids, matrix, num_rooms, layout, i, drawn)
-            
+    
     def _get_node_label_attr(self, rid, current_room):
         """Return (label, attr) for a minimap node."""
         if rid == current_room:
