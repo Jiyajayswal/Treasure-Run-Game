@@ -102,8 +102,7 @@ class GameEngine:
             ctypes.byref(size)
         )
         if status != _bindings.Status.OK:
-            raise status_to_exception(_bindings.Status(status))
-            
+            raise status_to_exception(_bindings.Status(status))    
         size = size.value
         matrix = [matrix_ptr[i] for i in range(size * size)]
         room_ids = [ids_ptr[i] for i in range(size)]
