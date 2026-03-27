@@ -2,7 +2,7 @@
 import curses
 from treasure_runner.models.game_engine import GameEngine
 from treasure_runner.bindings.bindings import Direction
-
+from collections import deque
 
 class GameUI:
     def __init__(self, config_path, profile_path):
@@ -86,10 +86,7 @@ class GameUI:
             stdscr.addstr(3, 0, "[Board not available yet]")
 
 
-    def compute_layout(self, room_ids, matrix, n):
-        """BFS layout using adjacency matrix."""
-        from collections import deque
-
+    def compute_layout(self, room_ids, matrix, num_rooms):
         pos = {}
         visited = set()
         queue = deque()
@@ -107,135 +104,122 @@ class GameUI:
 
             idx = room_ids.index(rid)
             child_col = actual_col
-            for j in range(n):
-                if matrix[idx * n + j] == 1 and room_ids[j] not in visited:
+            for j in range(num_rooms):
+                if matrix[idx * num_rooms + j] == 1 and room_ids[j] not in visited:
                     visited.add(room_ids[j])
                     queue.append((room_ids[j], child_col, row + 1))
                     child_col += 1
 
         for rid in room_ids:
             if rid not in pos:
-                max_r = max(r for _, r in pos.values()) + 1
-                pos[rid] = (0, max_r)
+                max_row = max(row for _, row in pos.values()) + 1
+                pos[rid] = (0, max_row)
 
         return pos
 
-
     def draw_minimap(self, stdscr, width):
         try:
-            matrix, room_ids, n = self.engine.get_adjacency_matrix()
+            matrix, room_ids, num_rooms = self.engine.get_adjacency_matrix()
             current_room = self.engine.player.get_room()
-            pos = self.compute_layout(room_ids, matrix, n)
+            pos = self.compute_layout(room_ids, matrix, num_rooms)
 
             cell_w = 8
             cell_h = 3
 
-            max_col = max(c for c, r in pos.values())
-            max_row = max(r for c, r in pos.values())
+            max_col = max(col for col, _ in pos.values())
+            max_row = max(row for _, row in pos.values())
             map_start_col = width - (max_col + 1) * cell_w - 6
             map_start_row = 3
-            if map_start_col < 1:
-                map_start_col = 1
 
-            # precompute screen pos for every node
+            # fix R1731 — use max() builtin
+            map_start_col = max(map_start_col, 1)
+
             node_screen = {}
             for rid in room_ids:
-                c, r = pos[rid]
-                sr = map_start_row + 2 + r * cell_h
-                sc = map_start_col + c * cell_w
-                node_screen[rid] = (sr, sc)
+                grid_col, grid_row = pos[rid]
+                screen_row = map_start_row + 2 + grid_row * cell_h
+                screen_col = map_start_col + grid_col * cell_w
+                node_screen[rid] = (screen_row, screen_col)
 
-            # build protected zone — no edge drawing over these cells
             node_cells = set()
             for rid in room_ids:
-                sr, sc = node_screen[rid]
-                for dc in range(6):
-                    node_cells.add((sr, sc + dc))
+                screen_row, screen_col = node_screen[rid]
+                for delta_col in range(6):
+                    node_cells.add((screen_row, screen_col + delta_col))
 
-            # header
             try:
                 stdscr.addstr(map_start_row, map_start_col,
                             "=== MAP ===", curses.color_pair(3) | curses.A_BOLD)
             except curses.error:
                 pass
 
-            # helpers that never write on node cells
-            def hline(row, c_start, c_end):
-                for c in range(c_start, c_end):
-                    if (row, c) not in node_cells:
+            def hline(row, col_start, col_end):
+                for col in range(col_start, col_end):
+                    if (row, col) not in node_cells:
                         try:
-                            stdscr.addch(row, c, '-', curses.color_pair(3))
+                            stdscr.addch(row, col, '-', curses.color_pair(3))
                         except curses.error:
                             pass
 
-            def vline(col, r_start, r_end):
-                for r in range(r_start, r_end):
-                    if (r, col) not in node_cells:
+            def vline(col, row_start, row_end):
+                for row in range(row_start, row_end):
+                    if (row, col) not in node_cells:
                         try:
-                            stdscr.addch(r, col, '|', curses.color_pair(3))
+                            stdscr.addch(row, col, '|', curses.color_pair(3))
                         except curses.error:
                             pass
 
-            # PASS 1 — edges only
             drawn = set()
             for i, rid in enumerate(room_ids):
-                sr1, sc1 = node_screen[rid]
-                c1, r1 = pos[rid]
-                for j in range(n):
-                    if matrix[i * n + j] != 1:
+                screen_row1, screen_col1 = node_screen[rid]
+                grid_col1, grid_row1 = pos[rid]
+                for j in range(num_rooms):
+                    if matrix[i * num_rooms + j] != 1:
                         continue
-                    nb = room_ids[j]
-                    key = (min(rid, nb), max(rid, nb))
-                    if key in drawn:
+                    neighbor = room_ids[j]
+                    edge_key = (min(rid, neighbor), max(rid, neighbor))
+                    if edge_key in drawn:
                         continue
-                    drawn.add(key)
+                    drawn.add(edge_key)
 
-                    sr2, sc2 = node_screen[nb]
-                    c2, r2 = pos[nb]
+                    screen_row2, screen_col2 = node_screen[neighbor]
+                    grid_col2, grid_row2 = pos[neighbor]
 
-                    # exit right side of source label, enter left side of target
-                    ex = sc1 + 5   # exit col
-                    ey = sr1
-                    tx = sc2       # target col
-                    ty = sr2
+                    exit_col = screen_col1 + 5
+                    exit_row = screen_row1
+                    target_col = screen_col2
+                    target_row = screen_row2
 
-                    if r1 == r2:
-                        # pure horizontal
-                        hline(ey, min(ex, tx), max(ex, tx))
-
-                    elif c1 == c2:
-                        # pure vertical
-                        vline(sc1 + 1, min(ey, ty) + 1, max(ey, ty))
-
+                    if grid_row1 == grid_row2:
+                        hline(exit_row, min(exit_col, target_col), max(exit_col, target_col))
+                    elif grid_col1 == grid_col2:
+                        vline(screen_col1 + 1, min(exit_row, target_row) + 1, max(exit_row, target_row))
                     else:
-                        # elbow: horizontal first, then vertical
-                        elbow_col = tx + 1
-                        hline(ey, min(ex, elbow_col), max(ex, elbow_col) + 1)
-                        vline(elbow_col, min(ey, ty) + 1, max(ey, ty))
+                        elbow_col = target_col + 1
+                        hline(exit_row, min(exit_col, elbow_col), max(exit_col, elbow_col) + 1)
+                        vline(elbow_col, min(exit_row, target_row) + 1, max(exit_row, target_row))
 
-            # PASS 2 — nodes always drawn last so labels are never overwritten
             for rid in room_ids:
-                sr, sc = node_screen[rid]
-                if sr >= curses.LINES - 4:
+                screen_row, screen_col = node_screen[rid]
+                if screen_row >= curses.LINES - 4:
                     continue
 
                 if rid == current_room:
                     label = f"[{rid}]"
                     attr = curses.color_pair(1) | curses.A_BOLD
                 elif rid in self.rooms_visited:
-                    has_t = self.engine.get_room_treasure_status(rid)
-                    label = f"(*{rid})" if has_t else f"({rid})"
-                    attr = curses.color_pair(4) if has_t else curses.color_pair(2)
+                    has_treasure = self.engine.get_room_treasure_status(rid)
+                    label = f"(*{rid})" if has_treasure else f"({rid})"
+                    attr = curses.color_pair(4) if has_treasure else curses.color_pair(2)
                 else:
                     label = f" {rid} "
                     attr = curses.color_pair(3)
 
                 try:
-                    stdscr.addstr(sr, sc, label, attr)
+                    stdscr.addstr(screen_row, screen_col, label, attr)
                 except curses.error:
                     pass
 
-            # legend
             legend_row = map_start_row + (max_row + 1) * cell_h + 3
             try:
                 stdscr.addstr(legend_row,     map_start_col, "[x] you here",  curses.color_pair(1))

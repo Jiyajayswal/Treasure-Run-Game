@@ -103,12 +103,13 @@ class GameEngine:
         )
         if status != _bindings.Status.OK:
             raise status_to_exception(_bindings.Status(status))
-        n = size.value
-        matrix = [matrix_ptr[i] for i in range(n * n)]
-        room_ids = [ids_ptr[i] for i in range(n)]
+            
+        size = size.value
+        matrix = [matrix_ptr[i] for i in range(size * size)]
+        room_ids = [ids_ptr[i] for i in range(size)]
         _bindings.lib.game_engine_free_string(matrix_ptr)
         _bindings.lib.game_engine_free_string(ids_ptr)
-        return matrix, room_ids, n
+        return matrix, room_ids, size
 
     def get_room_treasure_status(self, room_id: int) -> bool:
         has = ctypes.c_int()
@@ -127,10 +128,10 @@ class GameEngine:
         )
         if status != _bindings.Status.OK:
             raise status_to_exception(_bindings.Status(status))
-        c = count.value
-        result = [(data_ptr[i*3], data_ptr[i*3+1], data_ptr[i*3+2]) for i in range(c)]
+        count_val = count.value
+        result = [(data_ptr[i*3], data_ptr[i*3+1], data_ptr[i*3+2]) for i in range(count_val)]
         _bindings.lib.game_engine_free_string(data_ptr)
-        return result, c
+        return result, count_val
 
     def reset(self) -> None:
         _bindings.lib.game_engine_reset(self._eng)
