@@ -389,4 +389,3 @@ class GameUI:
                 self.message = "Game reset"
         except Exception as err:
             self.message = f"Error: {str(err)}"
-            
