@@ -80,5 +80,57 @@ class GameEngine:
         _bindings.lib.game_engine_free_string(ids_ptr)
         return result
 
+    def get_total_treasure_count(self) -> int:
+        count = ctypes.c_int()
+        status = _bindings.lib.game_engine_get_total_treasure_count(
+            self._eng, ctypes.byref(count)
+        )
+        if status != _bindings.Status.OK:
+            raise status_to_exception(_bindings.Status(status))
+        return count.value
+
+
+    def get_adjacency_matrix(self):
+        """Returns (matrix, room_ids, size) where matrix is size×size flat list."""
+        matrix_ptr = ctypes.POINTER(ctypes.c_int)()
+        ids_ptr = ctypes.POINTER(ctypes.c_int)()
+        size = ctypes.c_int()
+        status = _bindings.lib.game_engine_get_adjacency_matrix(
+            self._eng,
+            ctypes.byref(matrix_ptr),
+            ctypes.byref(ids_ptr),
+            ctypes.byref(size)
+        )
+        if status != _bindings.Status.OK:
+            raise status_to_exception(_bindings.Status(status))
+        n = size.value
+        matrix = [matrix_ptr[i] for i in range(n * n)]
+        room_ids = [ids_ptr[i] for i in range(n)]
+        _bindings.lib.game_engine_free_string(matrix_ptr)
+        _bindings.lib.game_engine_free_string(ids_ptr)
+        return matrix, room_ids, n
+
+    def get_room_treasure_status(self, room_id: int) -> bool:
+        has = ctypes.c_int()
+        status = _bindings.lib.game_engine_get_room_treasure_status(
+            self._eng, room_id, ctypes.byref(has)
+        )
+        if status != _bindings.Status.OK:
+            return False
+        return bool(has.value)
+
+    def get_portal_directions(self):
+        data_ptr = ctypes.POINTER(ctypes.c_int)()
+        count = ctypes.c_int()
+        status = _bindings.lib.game_engine_get_portal_directions(
+            self._eng, ctypes.byref(data_ptr), ctypes.byref(count)
+        )
+        if status != _bindings.Status.OK:
+            raise status_to_exception(_bindings.Status(status))
+        c = count.value
+        result = [(data_ptr[i*3], data_ptr[i*3+1], data_ptr[i*3+2]) for i in range(c)]
+        _bindings.lib.game_engine_free_string(data_ptr)
+        return result, c
+
     def reset(self) -> None:
         _bindings.lib.game_engine_reset(self._eng)

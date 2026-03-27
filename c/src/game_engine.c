@@ -15,6 +15,135 @@
 #include "game_engine.h"
 #include "room.h"
 
+Status game_engine_get_adjacency_matrix(const GameEngine *eng, int **matrix_out, int **room_ids_out, int *size_out);
+Status game_engine_get_room_treasure_status(const GameEngine *eng, int room_id, int *has_treasure_out);
+Status game_engine_get_total_treasure_count(const GameEngine *eng, int *count_out);
+
+
+Status game_engine_get_portal_directions(const GameEngine *eng,
+                                          int **data_out,
+                                          int *count_out);
+                                          
+Status game_engine_get_portal_directions(const GameEngine *eng,
+                                          int **data_out,
+                                          int *count_out) {
+    if (!eng || !data_out || !count_out) return INVALID_ARGUMENT;
+    if (!eng->graph) return INTERNAL_ERROR;
+
+    int room_count = 0;
+    const void * const *payloads = NULL;
+    graph_get_all_payloads(eng->graph, &payloads, &room_count);
+
+    // Count total portals
+    int total = 0;
+    for (int i = 0; i < room_count; i++)
+        total += ((Room *)payloads[i])->portal_count;
+
+    // Each portal: [from_room_id, to_room_id, direction]
+    // direction: 0=NORTH 1=SOUTH 2=EAST 3=WEST
+    int *data = malloc(sizeof(int) * total * 3);
+    if (!data) return NO_MEMORY;
+
+    int idx = 0;
+    for (int i = 0; i < room_count; i++) {
+        Room *r = (Room *)payloads[i];
+        int w = r->width, h = r->height;
+        for (int p = 0; p < r->portal_count; p++) {
+            int px = r->portals[p].x;
+            int py = r->portals[p].y;
+            int dir;
+            if (py == 0)         dir = 0; // NORTH
+            else if (py == h-1)  dir = 1; // SOUTH
+            else if (px == w-1)  dir = 2; // EAST
+            else                 dir = 3; // WEST
+            data[idx++] = r->id;
+            data[idx++] = r->portals[p].target_room_id;
+            data[idx++] = dir;
+        }
+    }
+
+    *data_out = data;
+    *count_out = total;
+    return OK;
+}
+
+Status game_engine_get_adjacency_matrix(const GameEngine *eng,
+                                         int **matrix_out,
+                                         int **room_ids_out,
+                                         int *size_out) {
+    if (!eng || !matrix_out || !room_ids_out || !size_out) return INVALID_ARGUMENT;
+    if (!eng->graph) return INTERNAL_ERROR;
+
+    int count = 0;
+    const void * const *payloads = NULL;
+    GraphStatus gst = graph_get_all_payloads(eng->graph, &payloads, &count);
+    if (gst != GRAPH_STATUS_OK) return INTERNAL_ERROR;
+
+    int *ids = malloc(sizeof(int) * count);
+    int *matrix = calloc(count * count, sizeof(int));
+    if (!ids || !matrix) { free(ids); free(matrix); return NO_MEMORY; }
+
+    for (int i = 0; i < count; i++)
+        ids[i] = ((Room *)payloads[i])->id;
+
+    /* Fill matrix from portal connections */
+    for (int i = 0; i < count; i++) {
+        Room *r = (Room *)payloads[i];
+        for (int p = 0; p < r->portal_count; p++) {
+            int target = r->portals[p].target_room_id;
+            for (int j = 0; j < count; j++) {
+                if (ids[j] == target) {
+                    matrix[i * count + j] = 1;
+                    break;
+                }
+            }
+        }
+    }
+
+    *matrix_out = matrix;
+    *room_ids_out = ids;
+    *size_out = count;
+    return OK;
+}
+
+Status game_engine_get_room_treasure_status(const GameEngine *eng,
+                                             int room_id,
+                                             int *has_treasure_out) {
+    if (!eng || !has_treasure_out) return INVALID_ARGUMENT;
+    Room key; key.id = room_id;
+    Room *room = (Room *)graph_get_payload(eng->graph, &key);
+    if (!room) return GE_NO_SUCH_ROOM;
+
+    *has_treasure_out = 0;
+    for (int i = 0; i < room->treasure_count; i++) {
+        if (!room->treasures[i].collected) {
+            *has_treasure_out = 1;
+            break;
+        }
+    }
+    return OK;
+}
+
+Status game_engine_get_total_treasure_count(const GameEngine *eng, int *count_out) {
+    if (!eng) return INVALID_ARGUMENT;
+    if (!count_out) return NULL_POINTER;
+    if (!eng->graph) return INTERNAL_ERROR;
+
+    int total = 0;
+    int room_count = 0;
+    const void * const *payloads = NULL;
+    GraphStatus gst = graph_get_all_payloads(eng->graph, &payloads, &room_count);
+    if (gst != GRAPH_STATUS_OK) return INTERNAL_ERROR;
+
+    for (int i = 0; i < room_count; i++) {
+        Room *room = (Room *)payloads[i];
+        total += room->treasure_count;
+    }
+
+    *count_out = total;
+    return OK;
+}
+
 
 void game_engine_free_string(void *ptr)
 {
