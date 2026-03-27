@@ -175,7 +175,7 @@ class GameUI:
             for delta in range(6)
         }
 
-    def _build_layout(self, room_ids, pos, width):
+    def _build_layout(self, room_ids, pos, width):  # pylint: disable=unused-argument
         """Build MinimapLayout dataclass from computed positions."""
         map_start_col, map_start_row = self._compute_map_origin(pos, width)
         node_screen = self._build_node_screen(pos, map_start_row, map_start_col)
@@ -228,28 +228,30 @@ class GameUI:
             grid_row2, grid_col2,
         )
 
-    def _draw_edge(self, stdscr, layout, rid, neighbor):
-        """Draw a single edge between two nodes."""
-        g = self._edge_geometry(layout, rid, neighbor)
-        node_cells = layout.node_cells
-        exit_col = g.screen_col1 + 5
-
-        if g.grid_row1 == g.grid_row2:
-            self._hline(stdscr, node_cells, g.screen_row1,
-                        min(exit_col, g.screen_col2),
-                        max(exit_col, g.screen_col2))
-        elif g.grid_col1 == g.grid_col2:
-            self._vline(stdscr, node_cells, g.screen_col1 + 1,
-                        min(g.screen_row1, g.screen_row2) + 1,
-                        max(g.screen_row1, g.screen_row2))
+    def _draw_edge_lines(self, stdscr, geom, node_cells):
+        """Draw connecting lines for an edge given its geometry."""
+        exit_col = geom.screen_col1 + 5
+        if geom.grid_row1 == geom.grid_row2:
+            self._hline(stdscr, node_cells, geom.screen_row1,
+                        min(exit_col, geom.screen_col2),
+                        max(exit_col, geom.screen_col2))
+        elif geom.grid_col1 == geom.grid_col2:
+            self._vline(stdscr, node_cells, geom.screen_col1 + 1,
+                        min(geom.screen_row1, geom.screen_row2) + 1,
+                        max(geom.screen_row1, geom.screen_row2))
         else:
-            elbow_col = g.screen_col2 + 1
-            self._hline(stdscr, node_cells, g.screen_row1,
+            elbow_col = geom.screen_col2 + 1
+            self._hline(stdscr, node_cells, geom.screen_row1,
                         min(exit_col, elbow_col),
                         max(exit_col, elbow_col) + 1)
             self._vline(stdscr, node_cells, elbow_col,
-                        min(g.screen_row1, g.screen_row2) + 1,
-                        max(g.screen_row1, g.screen_row2))
+                        min(geom.screen_row1, geom.screen_row2) + 1,
+                        max(geom.screen_row1, geom.screen_row2))
+
+    def _draw_edge(self, stdscr, layout, rid, neighbor):
+        """Draw a single edge between two nodes."""
+        geom = self._edge_geometry(layout, rid, neighbor)
+        self._draw_edge_lines(stdscr, geom, layout.node_cells)
 
     def _draw_all_edges(self, stdscr, room_ids, matrix, num_rooms, layout):
         """Draw all edges — each undirected edge drawn exactly once."""
@@ -259,10 +261,10 @@ class GameUI:
                 if matrix[i * num_rooms + j] != 1:
                     continue
                 neighbor = room_ids[j]
-                edge_key = (min(rid, neighbor), max(rid, neighbor))
-                if edge_key in drawn:
+                pair = (min(rid, neighbor), max(rid, neighbor))
+                if pair in drawn:
                     continue
-                drawn.add(edge_key)
+                drawn.add(pair)
                 self._draw_edge(stdscr, layout, rid, neighbor)
 
     def _get_node_label_attr(self, rid, current_room):
@@ -329,7 +331,7 @@ class GameUI:
         controls = "WASD / Arrows: Move | r: Reset | q: Quit"
         stdscr.addstr(height - 3, 0, controls)
 
-    def _victory_status(self, collected, total, rooms_total):
+    def _victory_status(self, _collected, total, rooms_total):
         """Return victory status string."""
         return (f"VICTORY! All {total} treasures collected! "
                 f"Steps: {self.steps} | "
