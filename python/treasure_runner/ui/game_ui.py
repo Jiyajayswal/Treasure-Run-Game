@@ -6,8 +6,6 @@ from treasure_runner.models.game_engine import GameEngine
 from treasure_runner.bindings.bindings import Direction
 
 
-
-
 @dataclass
 class MinimapLayout:
     """Holds all computed minimap geometry."""
@@ -30,6 +28,18 @@ class EdgeGeometry:
     grid_col1: int
     grid_row2: int
     grid_col2: int
+
+
+@dataclass
+class BFSState:
+    """Mutable state passed through BFS steps."""
+    room_ids: list
+    matrix: list
+    num_rooms: int
+    visited: set
+    queue: deque
+    row_usage: dict
+    pos: dict
 
 
 class GameUI:
@@ -123,33 +133,42 @@ class GameUI:
                 max_row = max(row for _, row in pos.values()) + 1
                 pos[rid] = (0, max_row)
 
-    def _bfs_enqueue_children(self, room_ids, matrix, num_rooms, idx, actual_col, row, visited, queue):
+    @staticmethod
+    def _bfs_enqueue_children(state, idx, actual_col, row):
         """Enqueue unvisited children during BFS."""
         child_col = actual_col
-        for j in range(num_rooms):
-            if matrix[idx * num_rooms + j] == 1 and room_ids[j] not in visited:
-                visited.add(room_ids[j])
-                queue.append((room_ids[j], child_col, row + 1))
+        for j in range(state.num_rooms):
+            neighbor = state.room_ids[j]
+            if state.matrix[idx * state.num_rooms + j] == 1 and neighbor not in state.visited:
+                state.visited.add(neighbor)
+                state.queue.append((neighbor, child_col, row + 1))
                 child_col += 1
+
+    @staticmethod
+    def _bfs_step(state):
+        """Process one BFS node — update pos and enqueue children."""
+        rid, col, row = state.queue.popleft()
+        state.row_usage.setdefault(row, 0)
+        actual_col = max(col, state.row_usage[row])
+        state.row_usage[row] = actual_col + 1
+        state.pos[rid] = (actual_col, row)
+        idx = state.room_ids.index(rid)
+        GameUI._bfs_enqueue_children(state, idx, actual_col, row)
 
     def _bfs_positions(self, room_ids, matrix, num_rooms):
         """BFS to assign (col, row) grid positions to each room."""
-        pos = {}
-        visited = set()
-        queue = deque([(room_ids[0], 0, 0)])
-        visited.add(room_ids[0])
-        row_usage = {}
-
-        while queue:
-            rid, col, row = queue.popleft()
-            row_usage.setdefault(row, 0)
-            actual_col = max(col, row_usage[row])
-            row_usage[row] = actual_col + 1
-            pos[rid] = (actual_col, row)
-            idx = room_ids.index(rid)
-            self._bfs_enqueue_children(room_ids, matrix, num_rooms, idx, actual_col, row, visited, queue)
-
-        return pos
+        state = BFSState(
+            room_ids=room_ids,
+            matrix=matrix,
+            num_rooms=num_rooms,
+            visited={room_ids[0]},
+            queue=deque([(room_ids[0], 0, 0)]),
+            row_usage={},
+            pos={},
+        )
+        while state.queue:
+            self._bfs_step(state)
+        return state.pos
 
     def compute_layout(self, room_ids, matrix, num_rooms):
         """BFS layout using adjacency matrix."""
@@ -173,7 +192,8 @@ class GameUI:
             for rid, (grid_col, grid_row) in pos.items()
         }
 
-    def _build_node_cells(self, node_screen):
+    @staticmethod
+    def _build_node_cells(node_screen):
         """Set of (row, col) cells occupied by node labels."""
         return {
             (screen_row, screen_col + delta)
@@ -181,13 +201,12 @@ class GameUI:
             for delta in range(6)
         }
 
-    def _build_layout(self, _room_ids, pos, width):
+    def _build_layout(self, pos, width):
         """Build MinimapLayout dataclass from computed positions."""
         map_start_col, map_start_row = self._compute_map_origin(pos, width)
         node_screen = self._build_node_screen(pos, map_start_row, map_start_col)
         node_cells = self._build_node_cells(node_screen)
         max_row = max(row for _, row in pos.values())
-
         return MinimapLayout(
             pos=pos,
             node_screen=node_screen,
@@ -221,7 +240,8 @@ class GameUI:
                 except curses.error:
                     pass
 
-    def _edge_geometry(self, layout, rid, neighbor):
+    @staticmethod
+    def _edge_geometry(layout, rid, neighbor):
         """Extract EdgeGeometry for two connected rooms."""
         screen_row1, screen_col1 = layout.node_screen[rid]
         screen_row2, screen_col2 = layout.node_screen[neighbor]
@@ -234,12 +254,9 @@ class GameUI:
             grid_row2, grid_col2,
         )
 
-    def _draw_edge(self, stdscr, layout, rid, neighbor):
-        """Draw a single edge between two nodes."""
-        geom = self._edge_geometry(layout, rid, neighbor)
-        node_cells = layout.node_cells
+    def _draw_edge_lines(self, stdscr, node_cells, geom):
+        """Draw the actual lines for one edge given its geometry."""
         exit_col = geom.screen_col1 + 5
-
         if geom.grid_row1 == geom.grid_row2:
             self._hline(stdscr, node_cells, geom.screen_row1,
                         min(exit_col, geom.screen_col2),
@@ -256,6 +273,11 @@ class GameUI:
             self._vline(stdscr, node_cells, elbow_col,
                         min(geom.screen_row1, geom.screen_row2) + 1,
                         max(geom.screen_row1, geom.screen_row2))
+
+    def _draw_edge(self, stdscr, layout, rid, neighbor):
+        """Draw a single edge between two nodes."""
+        geom = self._edge_geometry(layout, rid, neighbor)
+        self._draw_edge_lines(stdscr, layout.node_cells, geom)
 
     def _draw_all_edges(self, stdscr, room_ids, matrix, num_rooms, layout):
         """Draw all edges — each undirected edge drawn exactly once."""
@@ -314,7 +336,7 @@ class GameUI:
             matrix, room_ids, num_rooms = self.engine.get_adjacency_matrix()
             current_room = self.engine.player.get_room()
             pos = self.compute_layout(room_ids, matrix, num_rooms)
-            layout = self._build_layout(room_ids, pos, width)
+            layout = self._build_layout(pos, width)
 
             try:
                 stdscr.addstr(layout.map_start_row, layout.map_start_col,
@@ -335,7 +357,7 @@ class GameUI:
         controls = "WASD / Arrows: Move | r: Reset | q: Quit"
         stdscr.addstr(height - 3, 0, controls)
 
-    def _victory_status(self, _collected, total, rooms_total):
+    def _victory_status(self, total, rooms_total):
         """Return victory status string."""
         return (f"VICTORY! All {total} treasures collected! "
                 f"Steps: {self.steps} | "
@@ -356,7 +378,7 @@ class GameUI:
 
             if 0 < total <= collected:
                 self.victory = True
-                status = self._victory_status(collected, total, rooms_total)
+                status = self._victory_status(total, rooms_total)
             else:
                 status = self._progress_status(collected, total, rooms_total)
         except Exception as err:
