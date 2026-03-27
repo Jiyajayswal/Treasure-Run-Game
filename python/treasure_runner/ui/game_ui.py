@@ -17,6 +17,19 @@ class MinimapLayout:
     max_row: int
 
 
+@dataclass
+class EdgeGeometry:
+    """Screen coordinates for one edge between two nodes."""
+    screen_row1: int
+    screen_col1: int
+    screen_row2: int
+    screen_col2: int
+    grid_row1: int
+    grid_col1: int
+    grid_row2: int
+    grid_col2: int
+
+
 class GameUI:
     def __init__(self, config_path, profile_path):
         self.config_path = config_path
@@ -108,8 +121,8 @@ class GameUI:
                 max_row = max(row for _, row in pos.values()) + 1
                 pos[rid] = (0, max_row)
 
-    def compute_layout(self, room_ids, matrix, num_rooms):
-        """BFS layout using adjacency matrix."""
+    def _bfs_positions(self, room_ids, matrix, num_rooms):
+        """BFS to assign (col, row) grid positions to each room."""
         pos = {}
         visited = set()
         queue = deque([(room_ids[0], 0, 0)])
@@ -130,29 +143,44 @@ class GameUI:
                     queue.append((room_ids[j], child_col, row + 1))
                     child_col += 1
 
+        return pos
+
+    def compute_layout(self, room_ids, matrix, num_rooms):
+        """BFS layout using adjacency matrix."""
+        pos = self._bfs_positions(room_ids, matrix, num_rooms)
         self._place_disconnected_rooms(room_ids, pos)
         return pos
 
-    def _build_layout(self, room_ids, pos, width):
-        """Build MinimapLayout dataclass from computed positions."""
+    def _compute_map_origin(self, pos, width):
+        """Return (map_start_col, map_start_row) based on grid extents."""
         cell_w = 8
-        cell_h = 3
         max_col = max(col for col, _ in pos.values())
-        max_row = max(row for _, row in pos.values())
         map_start_col = max(width - (max_col + 1) * cell_w - 6, 1)
-        map_start_row = 3
+        return map_start_col, 3
 
-        node_screen = {
+    def _build_node_screen(self, pos, map_start_row, map_start_col):
+        """Map each room id to its (screen_row, screen_col)."""
+        cell_h = 3
+        return {
             rid: (map_start_row + 2 + grid_row * cell_h,
-                  map_start_col + grid_col * cell_w)
+                  map_start_col + grid_col * 8)
             for rid, (grid_col, grid_row) in pos.items()
         }
 
-        node_cells = {
+    def _build_node_cells(self, node_screen):
+        """Set of (row, col) cells occupied by node labels."""
+        return {
             (screen_row, screen_col + delta)
-            for rid, (screen_row, screen_col) in node_screen.items()
+            for _, (screen_row, screen_col) in node_screen.items()
             for delta in range(6)
         }
+
+    def _build_layout(self, room_ids, pos, width):
+        """Build MinimapLayout dataclass from computed positions."""
+        map_start_col, map_start_row = self._compute_map_origin(pos, width)
+        node_screen = self._build_node_screen(pos, map_start_row, map_start_col)
+        node_cells = self._build_node_cells(node_screen)
+        max_row = max(row for _, row in pos.values())
 
         return MinimapLayout(
             pos=pos,
@@ -187,37 +215,41 @@ class GameUI:
                 except curses.error:
                     pass
 
+    def _edge_geometry(self, layout, rid, neighbor):
+        """Extract EdgeGeometry for two connected rooms."""
+        screen_row1, screen_col1 = layout.node_screen[rid]
+        screen_row2, screen_col2 = layout.node_screen[neighbor]
+        grid_col1, grid_row1 = layout.pos[rid]
+        grid_col2, grid_row2 = layout.pos[neighbor]
+        return EdgeGeometry(
+            screen_row1, screen_col1,
+            screen_row2, screen_col2,
+            grid_row1, grid_col1,
+            grid_row2, grid_col2,
+        )
+
     def _draw_edge(self, stdscr, layout, rid, neighbor):
         """Draw a single edge between two nodes."""
+        g = self._edge_geometry(layout, rid, neighbor)
         node_cells = layout.node_cells
-        node_screen = layout.node_screen
-        pos = layout.pos
+        exit_col = g.screen_col1 + 5
 
-        screen_row1, screen_col1 = node_screen[rid]
-        screen_row2, screen_col2 = node_screen[neighbor]
-        grid_col1, grid_row1 = pos[rid]
-        grid_col2, grid_row2 = pos[neighbor]
-
-        exit_col = screen_col1 + 5
-        target_col = screen_col2
-        target_row = screen_row2
-
-        if grid_row1 == grid_row2:
-            self._hline(stdscr, node_cells, screen_row1,
-                        min(exit_col, target_col),
-                        max(exit_col, target_col))
-        elif grid_col1 == grid_col2:
-            self._vline(stdscr, node_cells, screen_col1 + 1,
-                        min(screen_row1, target_row) + 1,
-                        max(screen_row1, target_row))
+        if g.grid_row1 == g.grid_row2:
+            self._hline(stdscr, node_cells, g.screen_row1,
+                        min(exit_col, g.screen_col2),
+                        max(exit_col, g.screen_col2))
+        elif g.grid_col1 == g.grid_col2:
+            self._vline(stdscr, node_cells, g.screen_col1 + 1,
+                        min(g.screen_row1, g.screen_row2) + 1,
+                        max(g.screen_row1, g.screen_row2))
         else:
-            elbow_col = target_col + 1
-            self._hline(stdscr, node_cells, screen_row1,
+            elbow_col = g.screen_col2 + 1
+            self._hline(stdscr, node_cells, g.screen_row1,
                         min(exit_col, elbow_col),
                         max(exit_col, elbow_col) + 1)
             self._vline(stdscr, node_cells, elbow_col,
-                        min(screen_row1, target_row) + 1,
-                        max(screen_row1, target_row))
+                        min(g.screen_row1, g.screen_row2) + 1,
+                        max(g.screen_row1, g.screen_row2))
 
     def _draw_all_edges(self, stdscr, room_ids, matrix, num_rooms, layout):
         """Draw all edges — each undirected edge drawn exactly once."""
@@ -297,6 +329,19 @@ class GameUI:
         controls = "WASD / Arrows: Move | r: Reset | q: Quit"
         stdscr.addstr(height - 3, 0, controls)
 
+    def _victory_status(self, collected, total, rooms_total):
+        """Return victory status string."""
+        return (f"VICTORY! All {total} treasures collected! "
+                f"Steps: {self.steps} | "
+                f"Rooms visited: {len(self.rooms_visited)}/{rooms_total} | "
+                f"Press 'q' to quit.")
+
+    def _progress_status(self, collected, total, rooms_total):
+        """Return in-progress status string."""
+        return (f"Treasures: {collected}/{total} | "
+                f"Steps: {self.steps} | "
+                f"Rooms: {len(self.rooms_visited)}/{rooms_total}")
+
     def draw_status_bar(self, stdscr, height, width):
         try:
             collected = self.engine.player.get_collected_count()
@@ -305,18 +350,20 @@ class GameUI:
 
             if 0 < total <= collected:
                 self.victory = True
-                status = (f"VICTORY! All {total} treasures collected! "
-                          f"Steps: {self.steps} | "
-                          f"Rooms visited: {len(self.rooms_visited)}/{rooms_total} | "
-                          f"Press 'q' to quit.")
+                status = self._victory_status(collected, total, rooms_total)
             else:
-                status = (f"Treasures: {collected}/{total} | "
-                          f"Steps: {self.steps} | "
-                          f"Rooms: {len(self.rooms_visited)}/{rooms_total}")
+                status = self._progress_status(collected, total, rooms_total)
         except Exception as err:
             status = f"Error: {err}"
 
         stdscr.addstr(height - 2, 0, status[:width - 1])
+
+    def _do_move(self, direction, message):
+        """Execute a move and update tracking state."""
+        self.engine.move_player(direction)
+        self.steps += 1
+        self.rooms_visited.add(self.engine.player.get_room())
+        self.message = message
 
     def handle_input(self, key):
         try:
@@ -325,25 +372,13 @@ class GameUI:
             elif self.victory:
                 return
             elif key in (curses.KEY_UP, ord('w')):
-                self.engine.move_player(Direction.NORTH)
-                self.steps += 1
-                self.rooms_visited.add(self.engine.player.get_room())
-                self.message = "Moved up"
+                self._do_move(Direction.NORTH, "Moved up")
             elif key in (curses.KEY_DOWN, ord('s')):
-                self.engine.move_player(Direction.SOUTH)
-                self.steps += 1
-                self.rooms_visited.add(self.engine.player.get_room())
-                self.message = "Moved down"
+                self._do_move(Direction.SOUTH, "Moved down")
             elif key in (curses.KEY_LEFT, ord('a')):
-                self.engine.move_player(Direction.WEST)
-                self.steps += 1
-                self.rooms_visited.add(self.engine.player.get_room())
-                self.message = "Moved left"
+                self._do_move(Direction.WEST, "Moved left")
             elif key in (curses.KEY_RIGHT, ord('d')):
-                self.engine.move_player(Direction.EAST)
-                self.steps += 1
-                self.rooms_visited.add(self.engine.player.get_room())
-                self.message = "Moved right"
+                self._do_move(Direction.EAST, "Moved right")
             elif key == ord('r'):
                 self.engine.reset()
                 self.steps = 0

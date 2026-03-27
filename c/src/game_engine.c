@@ -24,6 +24,8 @@ Status game_engine_get_portal_directions(const GameEngine *eng,
                                           int **data_out,
                                           int *count_out);
 
+
+
 Status game_engine_get_portal_directions(const GameEngine *eng,
                                           int **data_out,
                                           int *count_out) {
