@@ -23,7 +23,7 @@ Status game_engine_get_total_treasure_count(const GameEngine *eng, int *count_ou
 Status game_engine_get_portal_directions(const GameEngine *eng,
                                           int **data_out,
                                           int *count_out);
-                                          
+
 Status game_engine_get_portal_directions(const GameEngine *eng,
                                           int **data_out,
                                           int *count_out) {
@@ -34,28 +34,48 @@ Status game_engine_get_portal_directions(const GameEngine *eng,
     const void * const *payloads = NULL;
     graph_get_all_payloads(eng->graph, &payloads, &room_count);
 
-    // Count total portals
+    /* warning 1: braces around loop body */
     int total = 0;
-    for (int i = 0; i < room_count; i++)
+    for (int i = 0; i < room_count; i++) {
         total += ((Room *)payloads[i])->portal_count;
+    }
 
-    // Each portal: [from_room_id, to_room_id, direction]
-    // direction: 0=NORTH 1=SOUTH 2=EAST 3=WEST
-    int *data = malloc(sizeof(int) * total * 3);
+    /* warning 2: malloc of 0 bytes when total=0 */
+    if (total == 0) {
+        *data_out = NULL;
+        *count_out = 0;
+        return OK;
+    }
+
+    /* Each portal: [from_room_id, to_room_id, direction] */
+    int *data = malloc(sizeof(int) * (size_t)total * 3);
     if (!data) return NO_MEMORY;
 
     int idx = 0;
     for (int i = 0; i < room_count; i++) {
         Room *r = (Room *)payloads[i];
-        int w = r->width, h = r->height;
+
+        /* warning 3: split declarations onto separate lines */
+        int w = r->width;
+        int h = r->height;
+
         for (int p = 0; p < r->portal_count; p++) {
             int px = r->portals[p].x;
             int py = r->portals[p].y;
-            int dir;
-            if (py == 0)         dir = 0; // NORTH
-            else if (py == h-1)  dir = 1; // SOUTH
-            else if (px == w-1)  dir = 2; // EAST
-            else                 dir = 3; // WEST
+
+            /* warning 4: uninitialised dir — give it a default */
+            /* warning 5,6,7,8: braces around all if/else branches */
+            int dir = 3; /* default WEST */
+            if (py == 0) {
+                dir = 0; /* NORTH */
+            } else if (py == h - 1) {
+                dir = 1; /* SOUTH */
+            } else if (px == w - 1) {
+                dir = 2; /* EAST */
+            } else {
+                dir = 3; /* WEST */
+            }
+
             data[idx++] = r->id;
             data[idx++] = r->portals[p].target_room_id;
             data[idx++] = dir;
@@ -79,14 +99,22 @@ Status game_engine_get_adjacency_matrix(const GameEngine *eng,
     GraphStatus gst = graph_get_all_payloads(eng->graph, &payloads, &count);
     if (gst != GRAPH_STATUS_OK) return INTERNAL_ERROR;
 
-    int *ids = malloc(sizeof(int) * count);
-    int *matrix = calloc(count * count, sizeof(int));
-    if (!ids || !matrix) { free(ids); free(matrix); return NO_MEMORY; }
+    int *ids = malloc(sizeof(int) * (size_t)count);
 
-    for (int i = 0; i < count; i++)
+    /* warning 9: implicit widening — cast to (size_t) before multiply */
+    int *matrix = calloc((size_t)count * (size_t)count, sizeof(int));
+
+    if (!ids || !matrix) {
+        free(ids);
+        free(matrix);
+        return NO_MEMORY;
+    }
+
+    /* warning 10: braces around loop body */
+    for (int i = 0; i < count; i++) {
         ids[i] = ((Room *)payloads[i])->id;
+    }
 
-    /* Fill matrix from portal connections */
     for (int i = 0; i < count; i++) {
         Room *r = (Room *)payloads[i];
         for (int p = 0; p < r->portal_count; p++) {
