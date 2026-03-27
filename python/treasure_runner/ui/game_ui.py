@@ -74,10 +74,179 @@ class GameUI:
                         stdscr.addch(y + 3, x, char, curses.color_pair(6) | curses.A_BOLD)
                     elif char == '@':
                         stdscr.addch(y + 3, x, char, curses.color_pair(1) | curses.A_BOLD)
+                    elif char == 'O':
+                        # pushable block — magenta bold
+                        stdscr.addch(y + 3, x, char, curses.color_pair(6) | curses.A_BOLD)
+                    elif char == '$':
+                        # treasure on floor — cyan bold
+                        stdscr.addch(y + 3, x, char, curses.color_pair(4) | curses.A_BOLD)
                     else:
                         stdscr.addch(y + 3, x, char)
         except Exception:
             stdscr.addstr(3, 0, "[Board not available yet]")
+
+
+    def compute_layout(self, room_ids, matrix, n):
+        """BFS layout using adjacency matrix."""
+        from collections import deque
+
+        pos = {}
+        visited = set()
+        queue = deque()
+        queue.append((room_ids[0], 0, 0))
+        visited.add(room_ids[0])
+        row_usage = {}
+
+        while queue:
+            rid, col, row = queue.popleft()
+            if row not in row_usage:
+                row_usage[row] = 0
+            actual_col = max(col, row_usage[row])
+            row_usage[row] = actual_col + 1
+            pos[rid] = (actual_col, row)
+
+            idx = room_ids.index(rid)
+            child_col = actual_col
+            for j in range(n):
+                if matrix[idx * n + j] == 1 and room_ids[j] not in visited:
+                    visited.add(room_ids[j])
+                    queue.append((room_ids[j], child_col, row + 1))
+                    child_col += 1
+
+        for rid in room_ids:
+            if rid not in pos:
+                max_r = max(r for _, r in pos.values()) + 1
+                pos[rid] = (0, max_r)
+
+        return pos
+
+
+    def draw_minimap(self, stdscr, width):
+        try:
+            matrix, room_ids, n = self.engine.get_adjacency_matrix()
+            current_room = self.engine.player.get_room()
+            pos = self.compute_layout(room_ids, matrix, n)
+
+            cell_w = 8
+            cell_h = 3
+
+            max_col = max(c for c, r in pos.values())
+            max_row = max(r for c, r in pos.values())
+            map_start_col = width - (max_col + 1) * cell_w - 6
+            map_start_row = 3
+            if map_start_col < 1:
+                map_start_col = 1
+
+            # precompute screen pos for every node
+            node_screen = {}
+            for rid in room_ids:
+                c, r = pos[rid]
+                sr = map_start_row + 2 + r * cell_h
+                sc = map_start_col + c * cell_w
+                node_screen[rid] = (sr, sc)
+
+            # build protected zone — no edge drawing over these cells
+            node_cells = set()
+            for rid in room_ids:
+                sr, sc = node_screen[rid]
+                for dc in range(6):
+                    node_cells.add((sr, sc + dc))
+
+            # header
+            try:
+                stdscr.addstr(map_start_row, map_start_col,
+                            "=== MAP ===", curses.color_pair(3) | curses.A_BOLD)
+            except curses.error:
+                pass
+
+            # helpers that never write on node cells
+            def hline(row, c_start, c_end):
+                for c in range(c_start, c_end):
+                    if (row, c) not in node_cells:
+                        try:
+                            stdscr.addch(row, c, '-', curses.color_pair(3))
+                        except curses.error:
+                            pass
+
+            def vline(col, r_start, r_end):
+                for r in range(r_start, r_end):
+                    if (r, col) not in node_cells:
+                        try:
+                            stdscr.addch(r, col, '|', curses.color_pair(3))
+                        except curses.error:
+                            pass
+
+            # PASS 1 — edges only
+            drawn = set()
+            for i, rid in enumerate(room_ids):
+                sr1, sc1 = node_screen[rid]
+                c1, r1 = pos[rid]
+                for j in range(n):
+                    if matrix[i * n + j] != 1:
+                        continue
+                    nb = room_ids[j]
+                    key = (min(rid, nb), max(rid, nb))
+                    if key in drawn:
+                        continue
+                    drawn.add(key)
+
+                    sr2, sc2 = node_screen[nb]
+                    c2, r2 = pos[nb]
+
+                    # exit right side of source label, enter left side of target
+                    ex = sc1 + 5   # exit col
+                    ey = sr1
+                    tx = sc2       # target col
+                    ty = sr2
+
+                    if r1 == r2:
+                        # pure horizontal
+                        hline(ey, min(ex, tx), max(ex, tx))
+
+                    elif c1 == c2:
+                        # pure vertical
+                        vline(sc1 + 1, min(ey, ty) + 1, max(ey, ty))
+
+                    else:
+                        # elbow: horizontal first, then vertical
+                        elbow_col = tx + 1
+                        hline(ey, min(ex, elbow_col), max(ex, elbow_col) + 1)
+                        vline(elbow_col, min(ey, ty) + 1, max(ey, ty))
+
+            # PASS 2 — nodes always drawn last so labels are never overwritten
+            for rid in room_ids:
+                sr, sc = node_screen[rid]
+                if sr >= curses.LINES - 4:
+                    continue
+
+                if rid == current_room:
+                    label = f"[{rid}]"
+                    attr = curses.color_pair(1) | curses.A_BOLD
+                elif rid in self.rooms_visited:
+                    has_t = self.engine.get_room_treasure_status(rid)
+                    label = f"(*{rid})" if has_t else f"({rid})"
+                    attr = curses.color_pair(4) if has_t else curses.color_pair(2)
+                else:
+                    label = f" {rid} "
+                    attr = curses.color_pair(3)
+
+                try:
+                    stdscr.addstr(sr, sc, label, attr)
+                except curses.error:
+                    pass
+
+            # legend
+            legend_row = map_start_row + (max_row + 1) * cell_h + 3
+            try:
+                stdscr.addstr(legend_row,     map_start_col, "[x] you here",  curses.color_pair(1))
+                stdscr.addstr(legend_row + 1, map_start_col, "(x) visited",   curses.color_pair(2))
+                stdscr.addstr(legend_row + 2, map_start_col, "(*x) has loot", curses.color_pair(4))
+                stdscr.addstr(legend_row + 3, map_start_col, " x  unvisited", curses.color_pair(3))
+            except curses.error:
+                pass
+
+        except Exception:
+            pass
 
 
     def draw_minimap_legend(self, stdscr, map_start_row, map_start_col):
@@ -89,161 +258,6 @@ class GameUI:
                     "(X) = has treasure", curses.color_pair(4))
         stdscr.addstr(map_start_row + 5, map_start_col, 
                     " X  = unvisited", curses.color_pair(3))
-    #
-    def compute_layout(self, room_ids, matrix, n):
-        """Place rooms on a grid using portal directions."""
-        try:
-            data, count = self.engine.get_portal_directions()
-            # data is list of (from_id, to_id, dir) tuples
-            # dir: 0=N, 1=S, 2=E, 3=W
-            dr = {0: -1, 1: 1, 2: 0, 3: 0}  # row delta
-            dc = {0: 0,  1: 0, 2: 1, 3: -1} # col delta
-
-            pos = {room_ids[0]: (0, 0)}
-            queue = [room_ids[0]]
-            visited = {room_ids[0]}
-
-            while queue:
-                rid = queue.pop(0)
-                rc, rr = pos[rid]
-                for from_id, to_id, direction in data:
-                    if from_id == rid and to_id not in visited:
-                        new_r = rr + dr[direction]
-                        new_c = rc + dc[direction]
-                        # Avoid collision
-                        while (new_c, new_r) in pos.values():
-                            new_c += 1
-                        pos[to_id] = (new_c, new_r)
-                        visited.add(to_id)
-                        queue.append(to_id)
-
-            # Normalize so min col/row = 0
-            min_c = min(c for c, r in pos.values())
-            min_r = min(r for c, r in pos.values())
-            pos = {rid: (c - min_c, r - min_r) for rid, (c, r) in pos.items()}
-
-            # Fallback for disconnected rooms
-            for rid in room_ids:
-                if rid not in pos:
-                    max_r = max(r for _, r in pos.values()) + 1
-                    pos[rid] = (0, max_r)
-
-            return pos
-        except Exception:
-            # Fallback to BFS layout
-            from collections import deque
-            pos = {}
-            visited = set()
-            queue = deque()
-            queue.append((room_ids[0], 0, 0))
-            visited.add(room_ids[0])
-            row_cols = {}
-            while queue:
-                rid, col, row = queue.popleft()
-                if row not in row_cols:
-                    row_cols[row] = 0
-                pos[rid] = (row_cols[row], row)
-                row_cols[row] += 1
-                idx = room_ids.index(rid)
-                for j in range(n):
-                    if matrix[idx * n + j] == 1 and room_ids[j] not in visited:
-                        visited.add(room_ids[j])
-                        queue.append((room_ids[j], 0, row + 1))
-            for rid in room_ids:
-                if rid not in pos:
-                    row = max(r for _, r in pos.values()) + 1
-                    pos[rid] = (0, row)
-            return pos
-
-    def draw_minimap(self, stdscr, width):
-        try:
-            matrix, room_ids, n = self.engine.get_adjacency_matrix()
-            current_room = self.engine.player.get_room()
-
-            pos = self.compute_layout(room_ids, matrix, n)
-
-            # Scale positions to screen coordinates
-            cell_w = 6   # width per node
-            cell_h = 3   # height per node
-            map_start_col = width - (max(c for c, r in pos.values()) + 1) * cell_w - 2
-            map_start_row = 3
-
-            if map_start_col < 1:
-                map_start_col = 1
-
-            try:
-                stdscr.addstr(map_start_row, map_start_col,
-                            "=== MAP ===",
-                            curses.color_pair(3) | curses.A_BOLD)
-            except curses.error:
-                pass
-
-            # Draw edges first (so nodes draw on top)
-            for i, rid in enumerate(room_ids):
-                c1, r1 = pos[rid]
-                scr_row1 = map_start_row + 1 + r1 * cell_h + 1  # center of node
-                scr_col1 = map_start_col + c1 * cell_w + 1
-
-                for j in range(n):
-                    if matrix[i * n + j] == 1:
-                        nb = room_ids[j]
-                        c2, r2 = pos[nb]
-                        scr_row2 = map_start_row + 1 + r2 * cell_h + 1
-                        scr_col2 = map_start_col + c2 * cell_w + 1
-
-                        # Horizontal connection (same row)
-                        if r1 == r2 and c2 == c1 + 1:
-                            mid_col = scr_col1 + 3
-                            try:
-                                stdscr.addstr(scr_row1, mid_col, "--",
-                                            curses.color_pair(3))
-                            except curses.error:
-                                pass
-
-                        # Vertical connection (same col)
-                        elif c1 == c2 and r2 == r1 + 1:
-                            mid_row = scr_row1 + 1
-                            try:
-                                stdscr.addstr(mid_row, scr_col1 + 1, "|",
-                                            curses.color_pair(3))
-                            except curses.error:
-                                pass
-
-                        # Diagonal — just draw a dot indicator
-                        else:
-                            try:
-                                stdscr.addstr(scr_row1, scr_col1 + 3, "~",
-                                            curses.color_pair(3))
-                            except curses.error:
-                                pass
-
-            # Draw nodes on top of edges
-            for rid in room_ids:
-                c, r = pos[rid]
-                scr_row = map_start_row + 1 + r * cell_h + 1
-                scr_col = map_start_col + c * cell_w
-
-                if scr_row >= curses.LINES - 4:
-                    continue
-
-                if rid == current_room:
-                    label = f"[{rid}]"
-                    attr = curses.color_pair(1) | curses.A_BOLD
-                elif rid in self.rooms_visited:
-                    has_t = self.engine.get_room_treasure_status(rid)
-                    label = f"({rid})"
-                    attr = curses.color_pair(4) if has_t else curses.color_pair(2)
-                else:
-                    label = f" {rid} "
-                    attr = curses.color_pair(3)
-
-                try:
-                    stdscr.addstr(scr_row, scr_col, label, attr)
-                except curses.error:
-                    pass
-
-        except Exception:
-            pass
 
     def draw_controls(self, stdscr, height):
         controls = "WASD / Arrows: Move | r: Reset | q: Quit"
