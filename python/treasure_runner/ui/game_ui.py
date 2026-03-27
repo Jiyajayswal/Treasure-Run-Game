@@ -1,17 +1,27 @@
 # python3 python/run_game.py --config assets/example_integration_run.ini --profile assets/test.json
 import curses
 from collections import deque
+from dataclasses import dataclass
 from treasure_runner.models.game_engine import GameEngine
 from treasure_runner.bindings.bindings import Direction
+
+
+@dataclass
+class MinimapLayout:
+    """Holds all computed minimap geometry."""
+    pos: dict
+    node_screen: dict
+    node_cells: set
+    map_start_row: int
+    map_start_col: int
+    max_row: int
 
 
 class GameUI:
     def __init__(self, config_path, profile_path):
         self.config_path = config_path
         self.profile_path = profile_path
-
         self.engine = GameEngine(config_path)
-
         self.message = "Welcome to Treasure Runner!"
         self.running = True
         self.steps = 0
@@ -88,7 +98,7 @@ class GameUI:
             stdscr.addstr(3, 0, "[Board not available yet]")
 
     # ------------------------------------------------------------------ #
-    # Minimap helpers                                                       #
+    # Minimap layout helpers                                               #
     # ------------------------------------------------------------------ #
 
     def _place_disconnected_rooms(self, room_ids, pos):
@@ -102,19 +112,16 @@ class GameUI:
         """BFS layout using adjacency matrix."""
         pos = {}
         visited = set()
-        queue = deque()
-        queue.append((room_ids[0], 0, 0))
+        queue = deque([(room_ids[0], 0, 0)])
         visited.add(room_ids[0])
         row_usage = {}
 
         while queue:
             rid, col, row = queue.popleft()
-            if row not in row_usage:
-                row_usage[row] = 0
+            row_usage.setdefault(row, 0)
             actual_col = max(col, row_usage[row])
             row_usage[row] = actual_col + 1
             pos[rid] = (actual_col, row)
-
             idx = room_ids.index(rid)
             child_col = actual_col
             for j in range(num_rooms):
@@ -126,71 +133,93 @@ class GameUI:
         self._place_disconnected_rooms(room_ids, pos)
         return pos
 
-    def _build_node_screen(self, room_ids, pos, map_start_row, map_start_col,
-                           cell_w, cell_h):
-        """Compute screen coordinates for each node."""
-        node_screen = {}
-        for rid in room_ids:
-            grid_col, grid_row = pos[rid]
-            screen_row = map_start_row + 2 + grid_row * cell_h
-            screen_col = map_start_col + grid_col * cell_w
-            node_screen[rid] = (screen_row, screen_col)
-        return node_screen
+    def _build_layout(self, room_ids, pos, width):
+        """Build MinimapLayout dataclass from computed positions."""
+        cell_w = 8
+        cell_h = 3
+        max_col = max(col for col, _ in pos.values())
+        max_row = max(row for _, row in pos.values())
+        map_start_col = max(width - (max_col + 1) * cell_w - 6, 1)
+        map_start_row = 3
 
-    def _build_node_cells(self, room_ids, node_screen):
-        """Build protected cell set so edges never overwrite labels."""
-        node_cells = set()
-        for rid in room_ids:
-            screen_row, screen_col = node_screen[rid]
-            for delta in range(6):
-                node_cells.add((screen_row, screen_col + delta))
-        return node_cells
+        node_screen = {
+            rid: (map_start_row + 2 + grid_row * cell_h,
+                  map_start_col + grid_col * cell_w)
+            for rid, (grid_col, grid_row) in pos.items()
+        }
 
-    def _draw_edge(self, stdscr, node_cells, pos, node_screen, rid, neighbor):
+        node_cells = {
+            (screen_row, screen_col + delta)
+            for rid, (screen_row, screen_col) in node_screen.items()
+            for delta in range(6)
+        }
+
+        return MinimapLayout(
+            pos=pos,
+            node_screen=node_screen,
+            node_cells=node_cells,
+            map_start_row=map_start_row,
+            map_start_col=map_start_col,
+            max_row=max_row,
+        )
+
+    # ------------------------------------------------------------------ #
+    # Minimap edge drawing                                                 #
+    # ------------------------------------------------------------------ #
+
+    @staticmethod
+    def _hline(stdscr, node_cells, row, col_start, col_end):
+        """Draw a horizontal line avoiding protected node cells."""
+        for col in range(col_start, col_end):
+            if (row, col) not in node_cells:
+                try:
+                    stdscr.addch(row, col, '-', curses.color_pair(3))
+                except curses.error:
+                    pass
+
+    @staticmethod
+    def _vline(stdscr, node_cells, col, row_start, row_end):
+        """Draw a vertical line avoiding protected node cells."""
+        for row in range(row_start, row_end):
+            if (row, col) not in node_cells:
+                try:
+                    stdscr.addch(row, col, '|', curses.color_pair(3))
+                except curses.error:
+                    pass
+
+    def _draw_edge(self, stdscr, layout, rid, neighbor):
         """Draw a single edge between two nodes."""
+        node_cells = layout.node_cells
+        node_screen = layout.node_screen
+        pos = layout.pos
+
         screen_row1, screen_col1 = node_screen[rid]
         screen_row2, screen_col2 = node_screen[neighbor]
         grid_col1, grid_row1 = pos[rid]
         grid_col2, grid_row2 = pos[neighbor]
 
         exit_col = screen_col1 + 5
-        exit_row = screen_row1
         target_col = screen_col2
         target_row = screen_row2
 
-        def hline(row, col_start, col_end):
-            for col in range(col_start, col_end):
-                if (row, col) not in node_cells:
-                    try:
-                        stdscr.addch(row, col, '-', curses.color_pair(3))
-                    except curses.error:
-                        pass
-
-        def vline(col, row_start, row_end):
-            for row in range(row_start, row_end):
-                if (row, col) not in node_cells:
-                    try:
-                        stdscr.addch(row, col, '|', curses.color_pair(3))
-                    except curses.error:
-                        pass
-
         if grid_row1 == grid_row2:
-            hline(exit_row, min(exit_col, target_col), max(exit_col, target_col))
+            self._hline(stdscr, node_cells, screen_row1,
+                        min(exit_col, target_col),
+                        max(exit_col, target_col))
         elif grid_col1 == grid_col2:
-            vline(screen_col1 + 1,
-                  min(exit_row, target_row) + 1,
-                  max(exit_row, target_row))
+            self._vline(stdscr, node_cells, screen_col1 + 1,
+                        min(screen_row1, target_row) + 1,
+                        max(screen_row1, target_row))
         else:
             elbow_col = target_col + 1
-            hline(exit_row,
-                  min(exit_col, elbow_col),
-                  max(exit_col, elbow_col) + 1)
-            vline(elbow_col,
-                  min(exit_row, target_row) + 1,
-                  max(exit_row, target_row))
+            self._hline(stdscr, node_cells, screen_row1,
+                        min(exit_col, elbow_col),
+                        max(exit_col, elbow_col) + 1)
+            self._vline(stdscr, node_cells, elbow_col,
+                        min(screen_row1, target_row) + 1,
+                        max(screen_row1, target_row))
 
-    def _draw_all_edges(self, stdscr, room_ids, matrix, num_rooms,
-                        pos, node_screen, node_cells):
+    def _draw_all_edges(self, stdscr, room_ids, matrix, num_rooms, layout):
         """Draw all edges — each undirected edge drawn exactly once."""
         drawn = set()
         for i, rid in enumerate(room_ids):
@@ -202,71 +231,64 @@ class GameUI:
                 if edge_key in drawn:
                     continue
                 drawn.add(edge_key)
-                self._draw_edge(stdscr, node_cells, pos, node_screen,
-                                rid, neighbor)
+                self._draw_edge(stdscr, layout, rid, neighbor)
 
-    def _draw_all_nodes(self, stdscr, room_ids, pos, node_screen, current_room):
+    def _get_node_label_attr(self, rid, current_room):
+        """Return (label, attr) for a minimap node."""
+        if rid == current_room:
+            return f"[{rid}]", curses.color_pair(1) | curses.A_BOLD
+        if rid in self.rooms_visited:
+            has_treasure = self.engine.get_room_treasure_status(rid)
+            label = f"(*{rid})" if has_treasure else f"({rid})"
+            attr = curses.color_pair(4) if has_treasure else curses.color_pair(2)
+            return label, attr
+        return f" {rid} ", curses.color_pair(3)
+
+    def _draw_all_nodes(self, stdscr, room_ids, layout, current_room):
         """Draw room labels on top of edges."""
         for rid in room_ids:
-            screen_row, screen_col = node_screen[rid]
+            screen_row, screen_col = layout.node_screen[rid]
             if screen_row >= curses.LINES - 4:
                 continue
-
-            if rid == current_room:
-                label = f"[{rid}]"
-                attr = curses.color_pair(1) | curses.A_BOLD
-            elif rid in self.rooms_visited:
-                has_treasure = self.engine.get_room_treasure_status(rid)
-                label = f"(*{rid})" if has_treasure else f"({rid})"
-                attr = curses.color_pair(4) if has_treasure else curses.color_pair(2)
-            else:
-                label = f" {rid} "
-                attr = curses.color_pair(3)
-
+            label, attr = self._get_node_label_attr(rid, current_room)
             try:
                 stdscr.addstr(screen_row, screen_col, label, attr)
             except curses.error:
                 pass
+
+    @staticmethod
+    def _draw_legend(stdscr, legend_row, map_start_col):
+        """Draw the minimap legend."""
+        try:
+            stdscr.addstr(legend_row,     map_start_col, "[x] you here",
+                          curses.color_pair(1))
+            stdscr.addstr(legend_row + 1, map_start_col, "(x) visited",
+                          curses.color_pair(2))
+            stdscr.addstr(legend_row + 2, map_start_col, "(*x) has loot",
+                          curses.color_pair(4))
+            stdscr.addstr(legend_row + 3, map_start_col, " x  unvisited",
+                          curses.color_pair(3))
+        except curses.error:
+            pass
 
     def draw_minimap(self, stdscr, width):
         try:
             matrix, room_ids, num_rooms = self.engine.get_adjacency_matrix()
             current_room = self.engine.player.get_room()
             pos = self.compute_layout(room_ids, matrix, num_rooms)
-
-            cell_w = 8
-            cell_h = 3
-            max_col = max(col for col, _ in pos.values())
-            max_row = max(row for _, row in pos.values())
-            map_start_col = max(width - (max_col + 1) * cell_w - 6, 1)
-            map_start_row = 3
-
-            node_screen = self._build_node_screen(
-                room_ids, pos, map_start_row, map_start_col, cell_w, cell_h)
-            node_cells = self._build_node_cells(room_ids, node_screen)
+            layout = self._build_layout(room_ids, pos, width)
 
             try:
-                stdscr.addstr(map_start_row, map_start_col,
+                stdscr.addstr(layout.map_start_row, layout.map_start_col,
                               "=== MAP ===", curses.color_pair(3) | curses.A_BOLD)
             except curses.error:
                 pass
 
-            self._draw_all_edges(stdscr, room_ids, matrix, num_rooms,
-                                  pos, node_screen, node_cells)
-            self._draw_all_nodes(stdscr, room_ids, pos, node_screen, current_room)
+            self._draw_all_edges(stdscr, room_ids, matrix, num_rooms, layout)
+            self._draw_all_nodes(stdscr, room_ids, layout, current_room)
 
-            legend_row = map_start_row + (max_row + 1) * cell_h + 3
-            try:
-                stdscr.addstr(legend_row,     map_start_col, "[x] you here",
-                              curses.color_pair(1))
-                stdscr.addstr(legend_row + 1, map_start_col, "(x) visited",
-                              curses.color_pair(2))
-                stdscr.addstr(legend_row + 2, map_start_col, "(*x) has loot",
-                              curses.color_pair(4))
-                stdscr.addstr(legend_row + 3, map_start_col, " x  unvisited",
-                              curses.color_pair(3))
-            except curses.error:
-                pass
+            legend_row = layout.map_start_row + (layout.max_row + 1) * 3 + 3
+            self._draw_legend(stdscr, legend_row, layout.map_start_col)
 
         except Exception:
             pass
@@ -300,41 +322,34 @@ class GameUI:
         try:
             if key == ord('q'):
                 self.running = False
-
             elif self.victory:
-                return  # ignore all input except q after victory
-
+                return
             elif key in (curses.KEY_UP, ord('w')):
                 self.engine.move_player(Direction.NORTH)
                 self.steps += 1
                 self.rooms_visited.add(self.engine.player.get_room())
                 self.message = "Moved up"
-
             elif key in (curses.KEY_DOWN, ord('s')):
                 self.engine.move_player(Direction.SOUTH)
                 self.steps += 1
                 self.rooms_visited.add(self.engine.player.get_room())
                 self.message = "Moved down"
-
             elif key in (curses.KEY_LEFT, ord('a')):
                 self.engine.move_player(Direction.WEST)
                 self.steps += 1
                 self.rooms_visited.add(self.engine.player.get_room())
                 self.message = "Moved left"
-
             elif key in (curses.KEY_RIGHT, ord('d')):
                 self.engine.move_player(Direction.EAST)
                 self.steps += 1
                 self.rooms_visited.add(self.engine.player.get_room())
                 self.message = "Moved right"
-
             elif key == ord('r'):
                 self.engine.reset()
                 self.steps = 0
                 self.victory = False
                 self.rooms_visited = {self.engine.player.get_room()}
                 self.message = "Game reset"
-
         except Exception as err:
             self.message = f"Error: {str(err)}"
             

@@ -103,7 +103,6 @@ Status game_engine_get_adjacency_matrix(const GameEngine *eng,
 
     /* warning 9: implicit widening — cast to (size_t) before multiply */
     int *matrix = calloc((size_t)count * (size_t)count, sizeof(int));
-
     if (!ids || !matrix) {
         free(ids);
         free(matrix);
