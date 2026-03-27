@@ -243,15 +243,11 @@ class GameUI:
     @staticmethod
     def _edge_geometry(layout, rid, neighbor):
         """Extract EdgeGeometry for two connected rooms."""
-        screen_row1, screen_col1 = layout.node_screen[rid]
-        screen_row2, screen_col2 = layout.node_screen[neighbor]
-        grid_col1, grid_row1 = layout.pos[rid]
-        grid_col2, grid_row2 = layout.pos[neighbor]
         return EdgeGeometry(
-            screen_row1, screen_col1,
-            screen_row2, screen_col2,
-            grid_row1, grid_col1,
-            grid_row2, grid_col2,
+            *layout.node_screen[rid],
+            *layout.node_screen[neighbor],
+            *reversed(layout.pos[rid]),
+            *reversed(layout.pos[neighbor]),
         )
 
     def _draw_edge_lines(self, stdscr, node_cells, geom):
@@ -279,20 +275,24 @@ class GameUI:
         geom = self._edge_geometry(layout, rid, neighbor)
         self._draw_edge_lines(stdscr, layout.node_cells, geom)
 
-    def _draw_all_edges(self, stdscr, room_ids, matrix, num_rooms, layout):
-        """Draw all edges — each undirected edge drawn exactly once."""
-        drawn = set()
-        for i, rid in enumerate(room_ids):
-            for j in range(num_rooms):
-                if matrix[i * num_rooms + j] != 1:
-                    continue
-                neighbor = room_ids[j]
-                pair = (min(rid, neighbor), max(rid, neighbor))
-                if pair in drawn:
-                    continue
+    def _process_edge(self, stdscr, room_ids, matrix, num_rooms, layout, i, drawn):
+        """Check and draw edges from room at index i. Returns updated drawn set."""
+        rid = room_ids[i]
+        for j in range(num_rooms):
+            if matrix[i * num_rooms + j] != 1:
+                continue
+            neighbor = room_ids[j]
+            pair = (min(rid, neighbor), max(rid, neighbor))
+            if pair not in drawn:
                 drawn.add(pair)
                 self._draw_edge(stdscr, layout, rid, neighbor)
 
+    def _draw_all_edges(self, stdscr, room_ids, matrix, num_rooms, layout):
+        """Draw all edges — each undirected edge drawn exactly once."""
+        drawn = set()
+        for i in range(num_rooms):
+            self._process_edge(stdscr, room_ids, matrix, num_rooms, layout, i, drawn)
+            
     def _get_node_label_attr(self, rid, current_room):
         """Return (label, attr) for a minimap node."""
         if rid == current_room:
@@ -415,4 +415,3 @@ class GameUI:
                 self.message = "Game reset"
         except Exception as err:
             self.message = f"Error: {str(err)}"
-            
