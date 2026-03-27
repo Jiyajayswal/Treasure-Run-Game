@@ -121,6 +121,15 @@ class GameUI:
                 max_row = max(row for _, row in pos.values()) + 1
                 pos[rid] = (0, max_row)
 
+    def _bfs_enqueue_children(self, room_ids, matrix, num_rooms, idx, actual_col, row, visited, queue):
+        """Enqueue unvisited children during BFS."""
+        child_col = actual_col
+        for j in range(num_rooms):
+            if matrix[idx * num_rooms + j] == 1 and room_ids[j] not in visited:
+                visited.add(room_ids[j])
+                queue.append((room_ids[j], child_col, row + 1))
+                child_col += 1
+
     def _bfs_positions(self, room_ids, matrix, num_rooms):
         """BFS to assign (col, row) grid positions to each room."""
         pos = {}
@@ -136,12 +145,7 @@ class GameUI:
             row_usage[row] = actual_col + 1
             pos[rid] = (actual_col, row)
             idx = room_ids.index(rid)
-            child_col = actual_col
-            for j in range(num_rooms):
-                if matrix[idx * num_rooms + j] == 1 and room_ids[j] not in visited:
-                    visited.add(room_ids[j])
-                    queue.append((room_ids[j], child_col, row + 1))
-                    child_col += 1
+            self._bfs_enqueue_children(room_ids, matrix, num_rooms, idx, actual_col, row, visited, queue)
 
         return pos
 
