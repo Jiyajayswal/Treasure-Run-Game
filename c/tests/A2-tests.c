@@ -7,6 +7,7 @@
 #include "room.h"
 #include "game_engine.h"
 #include "types.h"
+#include "A3add.h"
 
 /* ================================================================
  * Helpers
@@ -800,10 +801,186 @@ START_TEST(test_room_is_walkable_blocked_by_pushable)
 END_TEST
 
 
+////////
+
+START_TEST(test_get_portal_directions_null_args)
+{
+    int *data = NULL;
+    int count = 0;
+
+    ck_assert_int_eq(
+        game_engine_get_portal_directions(NULL, &data, &count),
+        INVALID_ARGUMENT
+    );
+
+    ck_assert_int_eq(
+        game_engine_get_portal_directions((GameEngine*)1, NULL, &count),
+        INVALID_ARGUMENT
+    );
+
+    ck_assert_int_eq(
+        game_engine_get_portal_directions((GameEngine*)1, &data, NULL),
+        INVALID_ARGUMENT
+    );
+}
+END_TEST
+
+START_TEST(test_get_portal_directions_zero_case)
+{
+    GameEngine *eng = NULL;
+    game_engine_create("assets/example_integration_run.ini", &eng);
+
+    int *data = (int*)1; /* sentinel */
+    int count = -1;
+
+    game_engine_get_portal_directions(eng, &data, &count);
+
+    if (count == 0) {
+        ck_assert_ptr_eq(data, NULL);
+    }
+
+    game_engine_destroy(eng);
+}
+END_TEST
+
+START_TEST(test_get_portal_directions_basic)
+{
+    GameEngine *eng = NULL;
+    ck_assert_int_eq(
+        game_engine_create("../assets/example_integration_run.ini", &eng),
+        OK
+    );
+
+    int *data = NULL;
+    int count = 0;
+
+    ck_assert_int_eq(
+        game_engine_get_portal_directions(eng, &data, &count),
+        OK
+    );
+
+    ck_assert(count >= 0);
+
+    if (count > 0) {
+        ck_assert_ptr_nonnull(data);
+
+        /* Each portal has 3 values */
+        for (int i = 0; i < count * 3; i += 3) {
+            int from = data[i];
+            int to   = data[i + 1];
+            int dir  = data[i + 2];
+
+            ck_assert_int_ge(from, 0);
+            ck_assert_int_ge(to, -1);   /* -1 allowed before linking */
+            ck_assert_int_ge(dir, 0);
+            ck_assert_int_le(dir, 3);
+        }
+    }
+
+    free(data);
+    game_engine_destroy(eng);
+}
+END_TEST
+
+START_TEST(test_get_adjacency_matrix_null_args)
+{
+    int *matrix = NULL;
+    int *ids = NULL;
+    int size = 0;
+
+    ck_assert_int_eq(
+        game_engine_get_adjacency_matrix(NULL, &matrix, &ids, &size),
+        INVALID_ARGUMENT
+    );
+
+    ck_assert_int_eq(
+        game_engine_get_adjacency_matrix((GameEngine*)1, NULL, &ids, &size),
+        INVALID_ARGUMENT
+    );
+
+    ck_assert_int_eq(
+        game_engine_get_adjacency_matrix((GameEngine*)1, &matrix, NULL, &size),
+        INVALID_ARGUMENT
+    );
+
+    ck_assert_int_eq(
+        game_engine_get_adjacency_matrix((GameEngine*)1, &matrix, &ids, NULL),
+        INVALID_ARGUMENT
+    );
+}
+END_TEST
+
+START_TEST(test_get_adjacency_matrix_basic)
+{
+    GameEngine *eng = NULL;
+    ck_assert_int_eq(
+        game_engine_create("../assets/example_integration_run.ini", &eng),
+        OK
+    );
+
+    int *matrix = NULL;
+    int *ids = NULL;
+    int size = 0;
+
+    ck_assert_int_eq(
+        game_engine_get_adjacency_matrix(eng, &matrix, &ids, &size),
+        OK
+    );
+
+    ck_assert_int_gt(size, 0);
+    ck_assert_ptr_nonnull(matrix);
+    ck_assert_ptr_nonnull(ids);
+
+    /* Matrix should be size x size */
+    for (int i = 0; i < size * size; i++) {
+        ck_assert(matrix[i] == 0 || matrix[i] == 1);
+    }
+
+    free(matrix);
+    free(ids);
+    game_engine_destroy(eng);
+}
+END_TEST
+
+START_TEST(test_get_adjacency_matrix_symmetry)
+{
+    GameEngine *eng = NULL;
+    game_engine_create("assets/example_integration_run.ini", &eng);
+
+    int *matrix = NULL;
+    int *ids = NULL;
+    int size = 0;
+
+    game_engine_get_adjacency_matrix(eng, &matrix, &ids, &size);
+
+    for (int i = 0; i < size; i++) {
+        for (int j = 0; j < size; j++) {
+            /* Optional: if graph is undirected */
+            if (matrix[i * size + j] == 1) {
+                ck_assert(matrix[j * size + i] == 1);
+            }
+        }
+    }
+
+    free(matrix);
+    free(ids);
+    game_engine_destroy(eng);
+}
+END_TEST
+
+
 Suite *A2_suite(void)
 {
     Suite *s = suite_create("PlayerModule");
     TCase *tc = tcase_create("Player");
+
+    tcase_add_test(tc, test_get_portal_directions_null_args);
+tcase_add_test(tc, test_get_portal_directions_basic);
+tcase_add_test(tc, test_get_portal_directions_zero_case);
+
+tcase_add_test(tc, test_get_adjacency_matrix_null_args);
+tcase_add_test(tc, test_get_adjacency_matrix_basic);
+tcase_add_test(tc, test_get_adjacency_matrix_symmetry);
 
     tcase_add_test(tc, test_player_create_valid);
     tcase_add_test(tc, test_player_create_null_out);
