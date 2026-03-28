@@ -4,7 +4,7 @@ from collections import deque
 from dataclasses import dataclass
 from treasure_runner.models.game_engine import GameEngine
 from treasure_runner.bindings.bindings import Direction
-
+from treasure_runner.models.profile import PlayerProfile
 
 @dataclass
 class MinimapLayout:
@@ -51,7 +51,8 @@ BOARD_START_ROW = 3
 class GameUI:
     def __init__(self, config_path, profile_path):
         self.config_path = config_path
-        self.profile_path = profile_path
+        self.profile = PlayerProfile(profile_path)
+        self.profile.load()
         self.engine = GameEngine(config_path)
         self.message = "Welcome to Treasure Runner!"
         self.running = True
@@ -74,13 +75,15 @@ class GameUI:
         curses.init_pair(4, curses.COLOR_CYAN,    -1)  # treasure
         curses.init_pair(5, curses.COLOR_RED,     -1)  # walls
         curses.init_pair(6, curses.COLOR_MAGENTA, -1)  # portals / pushables
-
+        self.show_startup_splash(stdscr)
         while self.running:
             stdscr.clear()
             self.draw(stdscr)
             stdscr.refresh()
             key = stdscr.getch()
             self.handle_input(key)
+        
+        self.show_end_splash(stdscr)
 
     def draw(self, stdscr):
         height, width = stdscr.getmaxyx()
@@ -91,6 +94,7 @@ class GameUI:
         self.draw_minimap(stdscr, width)
         self.draw_controls(stdscr, height)
         self.draw_status_bar(stdscr, height, width)
+        self.draw_title(stdscr, height, width) 
 
     def draw_message_bar(self, stdscr, width):
         stdscr.addstr(0, 0, self.message[:width - 1])
@@ -472,3 +476,52 @@ class GameUI:
                 self.message = "Game reset"
         except Exception as err:
             self.message = f"Error: {str(err)}"
+
+    def show_startup_splash(self, stdscr):
+        """Show startup screen with profile. Prompt for name if new."""
+        stdscr.clear()
+        stdscr.addstr(2, 4, "=== TREASURE RUNNER ===",
+                    curses.A_BOLD | curses.color_pair(1))
+
+        if self.profile.is_new:
+            stdscr.addstr(4, 4, "No profile found. Enter your name:")
+            curses.echo()
+            name_bytes = stdscr.getstr(5, 4, 30)
+            curses.noecho()
+            self.profile.name = name_bytes.decode("utf-8").strip() or "Player"
+
+        for i, line in enumerate(self.profile.summary_lines()):
+            stdscr.addstr(5 + i, 4, line, curses.color_pair(2))
+
+        stdscr.addstr(12, 4, "Press any key to start...",
+                    curses.color_pair(3))
+        stdscr.refresh()
+        stdscr.getch()
+
+    def show_end_splash(self, stdscr):
+        """Show end screen with updated profile."""
+        collected = self.engine.player.get_collected_count()
+        self.profile.update_after_run(collected, len(self.rooms_visited))
+        self.profile.save()
+
+        stdscr.clear()
+        stdscr.addstr(2, 4, "=== GAME OVER ===",
+                    curses.A_BOLD | curses.color_pair(1))
+
+        for i, line in enumerate(self.profile.summary_lines()):
+            stdscr.addstr(5 + i, 4, line, curses.color_pair(2))
+
+        stdscr.addstr(12, 4, "Press any key to exit...",
+                    curses.color_pair(3))
+        stdscr.refresh()
+        stdscr.getch()
+
+
+    def draw_title(self, stdscr, height, width):
+        """Draw game title and email at the very bottom."""
+        title = "Treasure Runner  |  jjayswal@uoguelph.ca"
+        try:
+            stdscr.addstr(height - 1, 0, title[:width - 1],
+                        curses.A_BOLD | curses.color_pair(1))
+        except curses.error:
+            pass
