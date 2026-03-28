@@ -42,6 +42,12 @@ class BFSState:
     pos: dict
 
 
+# Board rendering constants
+BOARD_SCALE = 1
+BOARD_START_COL = 3
+BOARD_START_ROW = 3
+
+
 class GameUI:
     def __init__(self, config_path, profile_path):
         self.config_path = config_path
@@ -77,7 +83,7 @@ class GameUI:
             self.handle_input(key)
 
     def draw(self, stdscr):
-        height, width = stdscr.getmaxyx()  
+        height, width = stdscr.getmaxyx()
         self.draw_message_bar(stdscr, width)
         self.draw_room_info(stdscr)
         self.draw_game_centered(stdscr)
@@ -109,66 +115,53 @@ class GameUI:
             return curses.color_pair(1) | curses.A_BOLD
         return None
 
-    def draw_game(self, stdscr):
+    def _render_char(self, stdscr, screen_y, screen_x, char):
+        """Render a single board character at screen position."""
+        attr = self._get_char_attr(char)
+        if attr is not None:
+            stdscr.addch(screen_y, screen_x, char, attr)
+        else:
+            stdscr.addch(screen_y, screen_x, char)
+
+    def draw_game_centered(self, stdscr):
+        """Draw the game board at a fixed position."""
         try:
             board_str = self.engine.render_current_room()
             rows = board_str.splitlines()
-            
-            SCALE = 2  # Slightly bigger than 1x
-            
+            term_h, term_w = stdscr.getmaxyx()
             for y, row in enumerate(rows):
                 for x, char in enumerate(row):
-                    attr = self._get_char_attr(char)
-                    
-                    # 1.5x effect: Draw char + light repeat
-                    ny_base = 1 + y * SCALE
-                    nx_base = x * SCALE
-                    
-                    h, w = stdscr.getmaxyx()
-                    if ny_base < h - 5 and nx_base < w // 2:
-                        
-                        # Main char (bold)
-                        if attr:
-                            stdscr.addch(ny_base, nx_base, char, attr)
-                        else:
-                            stdscr.addch(ny_base, nx_base, char)
-                        
-                        # Subtle repeat (28% bigger)
-                        if SCALE > 1 and nx_base + 1 < w // 2:
-                            faint_attr = attr & ~curses.A_BOLD if attr else 0
-                            stdscr.addch(ny_base, nx_base + 1, char, faint_attr)
-                            
+                    screen_y = BOARD_START_ROW + y
+                    screen_x = BOARD_START_COL + x
+                    if screen_y < term_h - 5 and screen_x < term_w - 10:
+                        self._render_char(stdscr, screen_y, screen_x, char)
         except Exception:
             stdscr.addstr(3, 0, "[Board not available yet]")
 
-    def draw_game_centered(self, stdscr):
+    def _board_width(self):
+        """Return width of the current room board string."""
         try:
-            board_str = self.engine.render_current_room()
-            rows = board_str.splitlines()
-            h, w = stdscr.getmaxyx()
-            
-            board_w = len(rows[0]) if rows else 0
-            board_h = len(rows)
-            
-            # Center board, use full width (up to 60 cols)
-            # start_col = max(1, (w - board_w) // 3)  # Left-center
-            start_col = 3
-            start_row = 3
-            
-            for y, row in enumerate(rows):
-                for x, char in enumerate(row):
-                    screen_y = start_row + y
-                    screen_x = start_col + x
-                    
-                    if screen_y < h - 5 and screen_x < w - 10:  # Safe bounds
-                        attr = self._get_char_attr(char)
-                        if attr:
-                            stdscr.addch(screen_y, screen_x, char, attr)
-                        else:
-                            stdscr.addch(screen_y, screen_x, char)
-                            
+            rows = self.engine.render_current_room().splitlines()
+            return len(rows[0]) if rows else 20
         except Exception:
-            stdscr.addstr(3, 0, "[Board not available yet]")
+            return 20
+
+    def draw_game_elements(self, stdscr):
+        """Game elements legend shown to the right of the board."""
+        legend_col = BOARD_START_COL + self._board_width() + 3
+        elements = [
+            ("Game Elements:", curses.A_BOLD),
+            ("@ - player",    curses.color_pair(1) | curses.A_BOLD),
+            ("# - wall",      curses.color_pair(5)),
+            ("$ - treasure",  curses.color_pair(4) | curses.A_BOLD),
+            ("X - portal",    curses.color_pair(6) | curses.A_BOLD),
+            ("O - pushable",  curses.color_pair(6) | curses.A_BOLD),
+        ]
+        for i, (text, attr) in enumerate(elements):
+            try:
+                stdscr.addstr(BOARD_START_ROW + i, legend_col, text, attr)
+            except curses.error:
+                pass
 
     # ------------------------------------------------------------------ #
     # Minimap layout helpers                                               #
@@ -187,7 +180,8 @@ class GameUI:
         child_col = actual_col
         for j in range(state.num_rooms):
             neighbor = state.room_ids[j]
-            if state.matrix[idx * state.num_rooms + j] == 1 and neighbor not in state.visited:
+            if (state.matrix[idx * state.num_rooms + j] == 1
+                    and neighbor not in state.visited):
                 state.visited.add(neighbor)
                 state.queue.append((neighbor, child_col, row + 1))
                 child_col += 1
@@ -323,11 +317,11 @@ class GameUI:
         geom = self._edge_geometry(layout, rid, neighbor)
         self._draw_edge_lines(stdscr, layout.node_cells, geom)
 
-    def _process_edge(self, stdscr, room_ids, matrix, num_rooms, layout, i, drawn):
-        """Check and draw edges from room at index i. Returns updated drawn set."""
-        rid = room_ids[i]
+    def _process_edge(self, stdscr, room_ids, matrix, num_rooms, layout, idx, drawn):
+        """Check and draw edges from room at index idx."""
+        rid = room_ids[idx]
         for j in range(num_rooms):
-            if matrix[i * num_rooms + j] != 1:
+            if matrix[idx * num_rooms + j] != 1:
                 continue
             neighbor = room_ids[j]
             pair = (min(rid, neighbor), max(rid, neighbor))
@@ -340,7 +334,7 @@ class GameUI:
         drawn = set()
         for i in range(num_rooms):
             self._process_edge(stdscr, room_ids, matrix, num_rooms, layout, i, drawn)
-    
+
     def _get_node_label_attr(self, rid, current_room):
         """Return (label, attr) for a minimap node."""
         if rid == current_room:
@@ -402,8 +396,10 @@ class GameUI:
             pass
 
     def draw_controls(self, stdscr, height):
-        controls = "WASD / Arrows: Move | r: Reset | q: Quit"
-        stdscr.addstr(height - 3, 0, controls)
+        """Enhanced controls."""
+        controls = "Game Controls: WASD/Arrows=Move | r=Reset | q=Quit"
+        stdscr.addstr(height - 3, 0, controls,
+                      curses.A_BOLD | curses.color_pair(1))
 
     def _victory_status(self, total, rooms_total):
         """Return victory status string."""
@@ -414,57 +410,24 @@ class GameUI:
 
     def _progress_status(self, collected, total, rooms_total):
         """Return in-progress status string."""
-        return (f"Treasures: {collected}/{total} | "
-                f"Steps: {self.steps} | "
-                f"Rooms: {len(self.rooms_visited)}/{rooms_total}")
-
-    def draw_title(self, stdscr, width):
-        """Title + email at top"""
-        title = "Treasure Runner - jiya.jayswal@email.com"
-        stdscr.addstr(0, 0, title[:width-1], curses.A_BOLD | curses.color_pair(1))
-
-    def draw_game_elements(self, stdscr):
-        """Game elements legend shown to the right of the board."""
-        try:
-            board_str = self.engine.render_current_room()
-            board_w = len(board_str.splitlines()[0]) if board_str.splitlines() else 0
-        except Exception:
-            board_w = 20
-
-        legend_col = 3 + board_w + 3  # 3 = start_col from draw_game_centered, +3 gap
-
-        elements = [
-            ("Game Elements:", curses.A_BOLD),
-            ("@ - player",     curses.color_pair(1) | curses.A_BOLD),
-            ("# - wall",       curses.color_pair(5)),
-            ("$ - treasure",       curses.color_pair(4) | curses.A_BOLD),
-            ("X - portal",       curses.color_pair(6) | curses.A_BOLD),
-            ("O - pushable",   curses.color_pair(6) | curses.A_BOLD),
-        ]
-
-        for i, (text, attr) in enumerate(elements):
-            try:
-                stdscr.addstr(3 + i, legend_col, text, attr)
-            except curses.error:
-                pass
-
-    def draw_controls(self, stdscr, height):
-        """Enhanced controls"""
-        controls = "Game Controls: WASD/Arrows=Move | r=Reset | q=Quit"
-        stdscr.addstr(height - 3, 0, controls, curses.A_BOLD | curses.color_pair(1))
+        return (f"Player Status: Gold: {collected}/{total} | "
+                f"Rooms: {len(self.rooms_visited)}/{rooms_total} | "
+                f"Steps: {self.steps}")
 
     def draw_status_bar(self, stdscr, height, width):
-        """Enhanced player status"""
+        """Enhanced player status."""
         try:
             collected = self.engine.player.get_collected_count()
             total = self.engine.get_total_treasure_count()
             rooms_total = self.engine.get_room_count()
-            status = (f"Player Status: Gold: {collected}/{total} | "
-                    f"Rooms: {len(self.rooms_visited)}/{rooms_total} | "
-                    f"Steps: {self.steps}")
-            stdscr.addstr(height - 2, 0, status[:width-1], curses.color_pair(2))
-        except:
-            stdscr.addstr(height - 2, 0, "Player Status: Error")
+            if 0 < total <= collected:
+                self.victory = True
+                status = self._victory_status(total, rooms_total)
+            else:
+                status = self._progress_status(collected, total, rooms_total)
+        except Exception as err:
+            status = f"Error: {err}"
+        stdscr.addstr(height - 2, 0, status[:width - 1], curses.color_pair(2))
 
     def _do_move(self, direction, message):
         """Execute a move and update tracking state."""
@@ -495,3 +458,4 @@ class GameUI:
                 self.message = "Game reset"
         except Exception as err:
             self.message = f"Error: {str(err)}"
+            
