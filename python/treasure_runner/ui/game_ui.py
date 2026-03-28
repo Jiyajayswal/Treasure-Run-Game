@@ -123,18 +123,21 @@ class GameUI:
         else:
             stdscr.addch(screen_y, screen_x, char)
 
+    def _render_row(self, stdscr, y, row, term_h, term_w):
+        """Render one row of the board."""
+        for x, char in enumerate(row):
+            screen_y = BOARD_START_ROW + y
+            screen_x = BOARD_START_COL + x
+            if screen_y < term_h - 5 and screen_x < term_w - 10:
+                self._render_char(stdscr, screen_y, screen_x, char)
+
     def draw_game_centered(self, stdscr):
         """Draw the game board at a fixed position."""
         try:
-            board_str = self.engine.render_current_room()
-            rows = board_str.splitlines()
+            rows = self.engine.render_current_room().splitlines()
             term_h, term_w = stdscr.getmaxyx()
             for y, row in enumerate(rows):
-                for x, char in enumerate(row):
-                    screen_y = BOARD_START_ROW + y
-                    screen_x = BOARD_START_COL + x
-                    if screen_y < term_h - 5 and screen_x < term_w - 10:
-                        self._render_char(stdscr, screen_y, screen_x, char)
+                self._render_row(stdscr, y, row, term_h, term_w)
         except Exception:
             stdscr.addstr(3, 0, "[Board not available yet]")
 
@@ -317,15 +320,23 @@ class GameUI:
         geom = self._edge_geometry(layout, rid, neighbor)
         self._draw_edge_lines(stdscr, layout.node_cells, geom)
 
+    def _should_draw_edge(self, room_ids, matrix, num_rooms, idx, j, drawn):
+        """Return (neighbor, pair) if this edge should be drawn, else None."""
+        if matrix[idx * num_rooms + j] != 1:
+            return None, None
+        neighbor = room_ids[j]
+        pair = (min(room_ids[idx], neighbor), max(room_ids[idx], neighbor))
+        if pair in drawn:
+            return None, None
+        return neighbor, pair
+
     def _process_edge(self, stdscr, room_ids, matrix, num_rooms, layout, idx, drawn):
         """Check and draw edges from room at index idx."""
         rid = room_ids[idx]
         for j in range(num_rooms):
-            if matrix[idx * num_rooms + j] != 1:
-                continue
-            neighbor = room_ids[j]
-            pair = (min(rid, neighbor), max(rid, neighbor))
-            if pair not in drawn:
+            neighbor, pair = self._should_draw_edge(
+                room_ids, matrix, num_rooms, idx, j, drawn)
+            if neighbor is not None:
                 drawn.add(pair)
                 self._draw_edge(stdscr, layout, rid, neighbor)
 
@@ -458,4 +469,3 @@ class GameUI:
                 self.message = "Game reset"
         except Exception as err:
             self.message = f"Error: {str(err)}"
-            
