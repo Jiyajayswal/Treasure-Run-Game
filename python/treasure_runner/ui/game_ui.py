@@ -77,10 +77,11 @@ class GameUI:
             self.handle_input(key)
 
     def draw(self, stdscr):
-        height, width = stdscr.getmaxyx()
+        height, width = stdscr.getmaxyx()  
         self.draw_message_bar(stdscr, width)
         self.draw_room_info(stdscr)
-        self.draw_game(stdscr)
+        self.draw_game_centered(stdscr)
+        self.draw_game_elements(stdscr)
         self.draw_minimap(stdscr, width)
         self.draw_controls(stdscr, height)
         self.draw_status_bar(stdscr, height, width)
@@ -150,7 +151,8 @@ class GameUI:
             board_h = len(rows)
             
             # Center board, use full width (up to 60 cols)
-            start_col = max(1, (w - board_w) // 3)  # Left-center
+            # start_col = max(1, (w - board_w) // 3)  # Left-center
+            start_col = 3
             start_row = 3
             
             for y, row in enumerate(rows):
@@ -416,21 +418,53 @@ class GameUI:
                 f"Steps: {self.steps} | "
                 f"Rooms: {len(self.rooms_visited)}/{rooms_total}")
 
+    def draw_title(self, stdscr, width):
+        """Title + email at top"""
+        title = "Treasure Runner - jiya.jayswal@email.com"
+        stdscr.addstr(0, 0, title[:width-1], curses.A_BOLD | curses.color_pair(1))
+
+    def draw_game_elements(self, stdscr):
+        """Game elements legend shown to the right of the board."""
+        try:
+            board_str = self.engine.render_current_room()
+            board_w = len(board_str.splitlines()[0]) if board_str.splitlines() else 0
+        except Exception:
+            board_w = 20
+
+        legend_col = 3 + board_w + 3  # 3 = start_col from draw_game_centered, +3 gap
+
+        elements = [
+            ("Game Elements:", curses.A_BOLD),
+            ("@ - player",     curses.color_pair(1) | curses.A_BOLD),
+            ("# - wall",       curses.color_pair(5)),
+            ("$ - treasure",       curses.color_pair(4) | curses.A_BOLD),
+            ("X - portal",       curses.color_pair(6) | curses.A_BOLD),
+            ("O - pushable",   curses.color_pair(6) | curses.A_BOLD),
+        ]
+
+        for i, (text, attr) in enumerate(elements):
+            try:
+                stdscr.addstr(3 + i, legend_col, text, attr)
+            except curses.error:
+                pass
+
+    def draw_controls(self, stdscr, height):
+        """Enhanced controls"""
+        controls = "Game Controls: WASD/Arrows=Move | r=Reset | q=Quit"
+        stdscr.addstr(height - 3, 0, controls, curses.A_BOLD | curses.color_pair(1))
+
     def draw_status_bar(self, stdscr, height, width):
+        """Enhanced player status"""
         try:
             collected = self.engine.player.get_collected_count()
             total = self.engine.get_total_treasure_count()
             rooms_total = self.engine.get_room_count()
-
-            if 0 < total <= collected:
-                self.victory = True
-                status = self._victory_status(total, rooms_total)
-            else:
-                status = self._progress_status(collected, total, rooms_total)
-        except Exception as err:
-            status = f"Error: {err}"
-
-        stdscr.addstr(height - 2, 0, status[:width - 1])
+            status = (f"Player Status: Gold: {collected}/{total} | "
+                    f"Rooms: {len(self.rooms_visited)}/{rooms_total} | "
+                    f"Steps: {self.steps}")
+            stdscr.addstr(height - 2, 0, status[:width-1], curses.color_pair(2))
+        except:
+            stdscr.addstr(height - 2, 0, "Player Status: Error")
 
     def _do_move(self, direction, message):
         """Execute a move and update tracking state."""
