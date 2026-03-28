@@ -330,8 +330,9 @@ class GameUI:
             return None, None
         return neighbor, pair
 
-    def _draw_all_edges(self, stdscr, room_ids, matrix, num_rooms, layout):
-        """Draw all edges — each undirected edge drawn exactly once."""
+    @staticmethod
+    def _iter_edges(room_ids, matrix, num_rooms):
+        """Yield unique (rid, neighbor) pairs from adjacency matrix."""
         drawn = set()
         for i, rid in enumerate(room_ids):
             for j in range(num_rooms):
@@ -341,7 +342,12 @@ class GameUI:
                 pair = (min(rid, neighbor), max(rid, neighbor))
                 if pair not in drawn:
                     drawn.add(pair)
-                    self._draw_edge(stdscr, layout, rid, neighbor)
+                    yield rid, neighbor
+
+    def _draw_all_edges(self, stdscr, room_ids, matrix, num_rooms, layout):
+        """Draw all edges — each undirected edge drawn exactly once."""
+        for rid, neighbor in self._iter_edges(room_ids, matrix, num_rooms):
+            self._draw_edge(stdscr, layout, rid, neighbor)
 
     def _get_node_label_attr(self, rid, current_room):
         """Return (label, attr) for a minimap node."""
