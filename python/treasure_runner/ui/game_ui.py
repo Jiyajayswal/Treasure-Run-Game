@@ -82,7 +82,6 @@ class GameUI:
             stdscr.refresh()
             key = stdscr.getch()
             self.handle_input(key)
-        
         self.show_end_splash(stdscr)
 
     def draw(self, stdscr):
@@ -94,7 +93,7 @@ class GameUI:
         self.draw_minimap(stdscr, width)
         self.draw_controls(stdscr, height)
         self.draw_status_bar(stdscr, height, width)
-        self.draw_title(stdscr, height, width) 
+        self.draw_title(stdscr, height, width)
 
     def draw_message_bar(self, stdscr, width):
         stdscr.addstr(0, 0, self.message[:width - 1])
