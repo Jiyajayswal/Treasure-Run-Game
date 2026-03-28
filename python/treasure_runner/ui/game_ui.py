@@ -67,6 +67,7 @@ class GameUI:
     def main(self, stdscr):
         curses.curs_set(0)
         stdscr.keypad(True)
+        curses.mousemask(curses.ALL_MOUSE_EVENTS | curses.REPORT_MOUSE_POSITION)
         curses.start_color()
         curses.use_default_colors()
         curses.init_pair(1, curses.COLOR_YELLOW,  -1)  # current room / player
@@ -481,21 +482,31 @@ class GameUI:
     def show_startup_splash(self, stdscr):
         """Show startup screen with profile. Prompt for name if new."""
         stdscr.clear()
-        stdscr.addstr(2, 4, "=== TREASURE RUNNER ===",
-                    curses.A_BOLD | curses.color_pair(1))
+        height, width = stdscr.getmaxyx()
 
-        if self.profile.is_new:
-            stdscr.addstr(4, 4, "No profile found. Enter your name:")
-            curses.echo()
-            name_bytes = stdscr.getstr(5, 4, 30)
-            curses.noecho()
-            self.profile.name = name_bytes.decode("utf-8").strip() or "Player"
+        try:
+            stdscr.addstr(2, 4, "=== TREASURE RUNNER ===",
+                        curses.A_BOLD | curses.color_pair(1))
 
-        for i, line in enumerate(self.profile.summary_lines()):
-            stdscr.addstr(5 + i, 4, line, curses.color_pair(2))
+            if self.profile.is_new:
+                stdscr.addstr(4, 4, "No profile found. Enter your name:")
+                curses.echo()
+                name_bytes = stdscr.getstr(5, 4, 30)
+                curses.noecho()
+                self.profile.name = name_bytes.decode("utf-8").strip() or "Player"
 
-        stdscr.addstr(12, 4, "Press any key to start...",
-                    curses.color_pair(3))
+            for i, line in enumerate(self.profile.summary_lines()):
+                row = 5 + i
+                if row < height - 3:
+                    stdscr.addstr(row, 4, line, curses.color_pair(2))
+
+            prompt_row = min(12, height - 2)
+            stdscr.addstr(prompt_row, 4, "Press any key to start...",
+                        curses.color_pair(3))
+
+        except curses.error:
+            pass
+
         stdscr.refresh()
         stdscr.getch()
 
@@ -506,14 +517,24 @@ class GameUI:
         self.profile.save()
 
         stdscr.clear()
-        stdscr.addstr(2, 4, "=== GAME OVER ===",
-                    curses.A_BOLD | curses.color_pair(1))
+        height, width = stdscr.getmaxyx()
 
-        for i, line in enumerate(self.profile.summary_lines()):
-            stdscr.addstr(5 + i, 4, line, curses.color_pair(2))
+        try:
+            stdscr.addstr(2, 4, "=== GAME OVER ===",
+                        curses.A_BOLD | curses.color_pair(1))
 
-        stdscr.addstr(12, 4, "Press any key to exit...",
-                    curses.color_pair(3))
+            for i, line in enumerate(self.profile.summary_lines()):
+                row = 5 + i
+                if row < height - 3:
+                    stdscr.addstr(row, 4, line, curses.color_pair(2))
+
+            prompt_row = min(12, height - 2)
+            stdscr.addstr(prompt_row, 4, "Press any key to exit...",
+                        curses.color_pair(3))
+
+        except curses.error:
+            pass
+
         stdscr.refresh()
         stdscr.getch()
 
