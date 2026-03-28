@@ -455,6 +455,8 @@ class GameUI:
 
     def handle_input(self, key):
         try:
+            if key == curses.KEY_MOUSE:
+                return
             if key == ord('q'):
                 self.running = False
             elif self.victory:
