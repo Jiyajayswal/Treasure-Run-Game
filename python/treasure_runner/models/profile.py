@@ -59,3 +59,4 @@ class PlayerProfile:
             f"Best rooms:      {self.most_rooms_completed}",
             f"Last played:     {self.timestamp_last_played}",
         ]
+    
