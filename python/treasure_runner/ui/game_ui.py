@@ -456,11 +456,9 @@ class GameUI:
 
     def handle_input(self, key):
         try:
-            if key == curses.KEY_MOUSE:
-                return
             if key == ord('q'):
                 self.running = False
-            elif self.victory:
+            elif key == curses.KEY_MOUSE or self.victory:
                 return
             elif key in (curses.KEY_UP, ord('w')):
                 self._do_move(Direction.NORTH, "Moved up")
@@ -482,7 +480,7 @@ class GameUI:
     def show_startup_splash(self, stdscr):
         """Show startup screen with profile. Prompt for name if new."""
         stdscr.clear()
-        height, width = stdscr.getmaxyx()
+        height, _ = stdscr.getmaxyx()
 
         try:
             stdscr.addstr(2, 4, "=== TREASURE RUNNER ===",
@@ -517,7 +515,7 @@ class GameUI:
         self.profile.save()
 
         stdscr.clear()
-        height, width = stdscr.getmaxyx()
+        height, _ = stdscr.getmaxyx()
 
         try:
             stdscr.addstr(2, 4, "=== GAME OVER ===",
