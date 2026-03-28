@@ -330,21 +330,18 @@ class GameUI:
             return None, None
         return neighbor, pair
 
-    def _process_edge(self, stdscr, room_ids, matrix, num_rooms, layout, idx, drawn):
-        """Check and draw edges from room at index idx."""
-        rid = room_ids[idx]
-        for j in range(num_rooms):
-            neighbor, pair = self._should_draw_edge(
-                room_ids, matrix, num_rooms, idx, j, drawn)
-            if neighbor is not None:
-                drawn.add(pair)
-                self._draw_edge(stdscr, layout, rid, neighbor)
-
     def _draw_all_edges(self, stdscr, room_ids, matrix, num_rooms, layout):
         """Draw all edges — each undirected edge drawn exactly once."""
         drawn = set()
-        for i in range(num_rooms):
-            self._process_edge(stdscr, room_ids, matrix, num_rooms, layout, i, drawn)
+        for i, rid in enumerate(room_ids):
+            for j in range(num_rooms):
+                if matrix[i * num_rooms + j] != 1:
+                    continue
+                neighbor = room_ids[j]
+                pair = (min(rid, neighbor), max(rid, neighbor))
+                if pair not in drawn:
+                    drawn.add(pair)
+                    self._draw_edge(stdscr, layout, rid, neighbor)
 
     def _get_node_label_attr(self, rid, current_room):
         """Return (label, attr) for a minimap node."""
